@@ -105,7 +105,6 @@ test(
           return page.url().endsWith("/ui/index.html");
         },
       }));
-    await page.waitForSelector("#source option", { state: "attached" });
     await app.evaluate(({ ipcMain }) => {
       ipcMain.removeHandler("command");
       ipcMain.handle("command", (_, name) => {
@@ -116,12 +115,8 @@ test(
         return [];
       });
     });
-    await page.locator("#refresh-sources").click();
-    await page.waitForTimeout(100);
-    assert.match(
-      await page.locator("#source-preview").innerText(),
-      /Preview unavailable/,
-    );
+    await page.reload();
+    await page.getByText("Preview unavailable", { exact: true }).waitFor();
     assert.equal(await page.locator("#source-preview img").count(), 0);
   },
 );

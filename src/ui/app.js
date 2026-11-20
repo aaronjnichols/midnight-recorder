@@ -427,11 +427,17 @@ $("#selection-clear").addEventListener("click", () => clearRange());
 $("#export-progress").addEventListener("click", () => tools.show("details"));
 async function refreshSources() {
   sources = await call("capture.sources");
-  const before = $("#source").value;
-  $("#source").replaceChildren(
+  const picker = $("#source");
+  const before = picker.value;
+  const firstLoad = picker.options.length === 0;
+  picker.replaceChildren(
+    new Option("Select a screen or window", ""),
     ...sources.map((source) => new Option(source.name, source.id)),
   );
-  if (sources.some((s) => s.id === before)) $("#source").value = before;
+  if (sources.some((source) => source.id === before)) picker.value = before;
+  else if (firstLoad)
+    picker.value =
+      sources.find((source) => source.id.startsWith("screen:"))?.id ?? "";
   updateSource();
   const devices = await call("capture.devices");
   for (const [id, kind] of [
