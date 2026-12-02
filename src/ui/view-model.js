@@ -163,7 +163,7 @@ export function recordingView(recording = { state: "idle" }) {
         ...view,
         label: "Starting",
         short: "Starting",
-        detail: "The app starts the capture.",
+        detail: "Wait for the app to write the first recording data.",
         canCancel: false,
       };
     case "recording":
@@ -195,7 +195,7 @@ export function recordingView(recording = { state: "idle" }) {
         short: "Recording failed",
         error: readableError(recording.error),
         detail:
-          "Select Stop and save to try again. Cancel recording deletes the recording.",
+          "Select Stop and save to keep the recording so far. Cancel recording deletes the recording.",
         canStop: true,
         showTime: true,
       };

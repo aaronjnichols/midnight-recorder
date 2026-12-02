@@ -1,4 +1,6 @@
 let recorder,
+  recorderStopped,
+  stopping = false,
   streams = [],
   audioContext,
   frame,
@@ -51,6 +53,7 @@ async function videoElement(stream) {
 async function start(options) {
   queue = Promise.resolve();
   chunkError = null;
+  stopping = false;
   inputEnded = false;
   endNotified = false;
   let screenStream, cameraStream;
@@ -152,6 +155,18 @@ async function start(options) {
       mimeType,
       videoBitsPerSecond: 6000000,
     });
+    const reportFailure = (error) =>
+      window.captureBridge.failed({ recordingId: options.recordingId, error });
+    recorder.onerror = (event) => {
+      reportFailure(event.error?.message || "The recording encoder failed.");
+    };
+    recorderStopped = new Promise((resolve) => {
+      recorder.onstop = () => {
+        if (!stopping && !inputEnded && !chunkError)
+          reportFailure("The recording encoder stopped unexpectedly.");
+        resolve();
+      };
+    });
     recorder.ondataavailable = (event) => {
       if (event.data.size && !chunkError)
         queue = queue
@@ -164,15 +179,13 @@ async function start(options) {
             chunkError = error;
             if (recorder.state === "recording") recorder.pause();
             clearInterval(frame);
-            window.captureBridge.failed({
-              recordingId: options.recordingId,
-              error: error.message || "Cannot write the recording file.",
-            });
+            reportFailure(error.message || "Cannot write the recording file.");
           });
     };
     recorder.start(1000);
-    return { mimeType };
+    return { mimeType, startedAt: new Date().toISOString() };
   } catch (error) {
+    recorder = null;
     await cleanup();
     throw error;
   }
@@ -180,13 +193,10 @@ async function start(options) {
 
 async function stop() {
   if (recorder && recorder.state !== "inactive") {
-    await new Promise((resolve, reject) => {
-      recorder.onstop = resolve;
-      recorder.onerror = (event) =>
-        reject(new Error(event.error?.message || "Recording failed."));
-      recorder.stop();
-    });
+    stopping = true;
+    recorder.stop();
   }
+  if (recorder) await recorderStopped;
   await queue;
   await cleanup();
   if (chunkError) throw chunkError;

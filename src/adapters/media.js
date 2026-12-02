@@ -602,6 +602,33 @@ export class Media {
       { signal },
     );
   }
+  async hasRecordingVideo(file, { signal } = {}) {
+    try {
+      const size = await run(
+        this.ffprobe,
+        [
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-read_intervals",
+          "%+#1",
+          "-show_entries",
+          "packet=size",
+          "-of",
+          "csv=p=0",
+          file,
+        ],
+        { signal },
+      );
+      return Number(size.trim()) > 0;
+    } catch (error) {
+      // The writer may still be writing the WebM header or the first packet.
+      if (error.code) throw error;
+      return false;
+    }
+  }
+
   async probe(file) {
     const info = JSON.parse(
       await run(this.ffprobe, [

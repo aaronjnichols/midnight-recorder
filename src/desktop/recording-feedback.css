@@ -39,6 +39,9 @@ body[data-state="paused"] #badge {
   background: #ebcb8b;
   color: #20242c;
 }
+body[data-state="failed"] #border {
+  border-width: 0;
+}
 #countdown {
   height: 100%;
   display: grid;

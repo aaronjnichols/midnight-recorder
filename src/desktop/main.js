@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { mkdir, rm } from "node:fs/promises";
 import { createWriteStream } from "node:fs";
 import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { Service } from "../application/service.js";
 import { ShortcutStore } from "../adapters/shortcut-store.js";
 import { Library } from "../adapters/library.js";
@@ -24,6 +25,12 @@ import { PythonSpeechRunner } from "../adapters/transcription-worker.js";
 import { serve } from "../agent/server.js";
 import { dataRoot } from "../agent/client.js";
 import { RecordingFeedback } from "./recording-feedback.js";
+
+const RECORDING_WRITE_TIMEOUT_MS = 8000;
+const NO_RECORDING_DATA =
+  "No readable video reached the recording file. Check the selected inputs and try a short test recording.";
+const RECORDING_WRITE_STALL =
+  "Recording data stopped reaching the file. Select Stop and save to save the part already recorded.";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = dataRoot();
@@ -76,16 +83,56 @@ else
         file,
         stream,
         stopped = false,
-        writeError;
+        writeError,
+        captureError,
+        rejectVideoCheck,
+        writeTimer,
+        startCleanup;
+      const clearWriteTimer = () => {
+        clearTimeout(writeTimer);
+        writeTimer = undefined;
+      };
+      const reportCaptureFailure = (failure) => {
+        if (selected?.recordingId !== failure.recordingId || captureError)
+          return;
+        captureError = new Error(failure.error);
+        clearWriteTimer();
+        rejectVideoCheck?.(captureError);
+        if (["recording", "paused"].includes(service.recording.state))
+          service.execute("recording.fail", failure).catch(console.error);
+      };
+      const watchWrites = (error) => {
+        clearWriteTimer();
+        const recordingId = selected.recordingId;
+        writeTimer = setTimeout(
+          () => reportCaptureFailure({ recordingId, error }),
+          RECORDING_WRITE_TIMEOUT_MS,
+        );
+      };
+      const waitForVideo = async (writer, recordingFile, signal) => {
+        let checkedBytes = 0;
+        while (!signal.aborted) {
+          const bytes = writer.bytesWritten;
+          if (bytes > checkedBytes) {
+            checkedBytes = bytes;
+            if (await media.hasRecordingVideo(recordingFile, { signal }))
+              return;
+          }
+          await delay(250, undefined, { signal });
+        }
+      };
       ipcMain.handle("capture:chunk", async (event, bytes) => {
         if (event.sender !== worker.webContents || !stream)
           throw new Error("Recorder stream is unavailable.");
         if (writeError) throw writeError;
+        const current = stream;
+        const buffer = Buffer.from(bytes);
+        if (!buffer.length) return;
         await new Promise((resolve, reject) =>
-          stream.write(Buffer.from(bytes), (error) =>
-            error ? reject(error) : resolve(),
-          ),
+          current.write(buffer, (error) => (error ? reject(error) : resolve())),
         );
+        if (stream !== current) return;
+        if (!rejectVideoCheck && writeTimer) watchWrites(RECORDING_WRITE_STALL);
       });
       const sources = async () =>
         (
@@ -170,27 +217,74 @@ else
         sources,
         devices: () => rpc("devices"),
         start: async (options) => {
+          await startCleanup;
           selected = options;
           stopped = false;
           writeError = null;
+          captureError = null;
           await mkdir(path.join(root, "pending"), { recursive: true });
           file = path.join(root, "pending", randomUUID() + ".webm");
           stream = createWriteStream(file, { flags: "wx" });
           stream.on("error", (error) => {
+            if (selected?.recordingId !== options.recordingId) return;
             writeError = error;
+            reportCaptureFailure({
+              recordingId: options.recordingId,
+              error: error.message,
+            });
           });
           try {
-            return await rpc("start", options);
+            const result = await rpc("start", options);
+            if (captureError) throw captureError;
+            const validation = new AbortController();
+            try {
+              await new Promise((resolve, reject) => {
+                rejectVideoCheck = reject;
+                watchWrites(NO_RECORDING_DATA);
+                waitForVideo(stream, file, validation.signal).then(
+                  resolve,
+                  reject,
+                );
+              });
+            } finally {
+              rejectVideoCheck = undefined;
+              validation.abort();
+            }
+            if (captureError) throw captureError;
+            watchWrites(RECORDING_WRITE_STALL);
+            return result;
           } catch (error) {
-            await capture.cancel();
+            // A stalled write can delay cleanup. Report the startup failure
+            // now and let the next start wait for this writer to close.
+            startCleanup = capture.cancel().catch(console.error);
             throw error;
           }
         },
-        pause: () => rpc("pause"),
-        resume: () => rpc("resume"),
+        pause: async () => {
+          clearWriteTimer();
+          try {
+            await rpc("pause");
+          } catch (error) {
+            if (!captureError) watchWrites(RECORDING_WRITE_STALL);
+            throw error;
+          }
+        },
+        resume: async () => {
+          await rpc("resume");
+          if (!captureError) watchWrites(RECORDING_WRITE_STALL);
+        },
         stop: async () => {
+          clearWriteTimer();
           if (!stopped) {
-            await rpc("stop");
+            try {
+              await rpc("stop");
+            } catch (error) {
+              reportCaptureFailure({
+                recordingId: selected.recordingId,
+                error: error.message,
+              });
+              throw error;
+            }
             stopped = true;
             feedback.update({ state: "stopped" });
             await closeStream();
@@ -199,10 +293,12 @@ else
           return file;
         },
         cancel: async () => {
+          clearWriteTimer();
+          selected = undefined;
+          feedback.update({ state: "idle" });
           try {
             await rpc("cancel");
           } finally {
-            feedback.update({ state: "idle" });
             await closeStream().catch(() => {});
             if (file) await rm(file, { force: true });
             file = null;
@@ -266,37 +362,31 @@ else
           prepare: (options) => feedback.prepare(options),
           update: (recording) => {
             feedback.update(recording);
-            if (ui && !ui.isDestroyed())
+            if (ui && !ui.isDestroyed()) {
               ui.webContents.send("recording:state", recording);
+              if (recording.state === "failed")
+                ui.webContents.send(
+                  "notice",
+                  `Recording failed. ${recording.error}`,
+                );
+            }
           },
         },
       });
-      let notifiedFailureId;
       ipcMain.on("capture:failed", (event, failure) => {
         if (event.sender !== worker.webContents) return;
-        service
-          .execute("recording.fail", failure)
-          .then((recording) => {
-            if (
-              recording.state !== "failed" ||
-              recording.id !== failure.recordingId ||
-              notifiedFailureId === recording.id
-            )
-              return;
-            notifiedFailureId = recording.id;
-            ui.webContents.send(
-              "notice",
-              `Recording failed. Select Stop and save to retry, or Cancel. ${recording.error}`,
-            );
-          })
-          .catch((error) => console.error(error));
+        reportCaptureFailure(failure);
       });
       ipcMain.on("capture:ended", (event) => {
-        if (
-          event.sender !== worker.webContents ||
-          !["recording", "paused"].includes(service.recording.state)
-        )
+        if (event.sender !== worker.webContents) return;
+        if (service.recording.state === "starting") {
+          reportCaptureFailure({
+            recordingId: service.recording.id,
+            error: "A recording input ended before startup completed.",
+          });
           return;
+        }
+        if (!["recording", "paused"].includes(service.recording.state)) return;
         service.execute("recording.stop").then(
           () =>
             ui.webContents.send(

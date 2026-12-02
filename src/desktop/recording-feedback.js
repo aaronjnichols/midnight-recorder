@@ -120,7 +120,7 @@ export class RecordingFeedback {
 
   update(recording) {
     if (
-      !["countdown", "starting", "recording", "paused"].includes(
+      !["countdown", "starting", "recording", "paused", "failed"].includes(
         recording.state,
       )
     ) {

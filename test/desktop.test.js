@@ -325,6 +325,7 @@ test(
         ([name, args]) => window.midnight.execute(name, args),
         [name, args],
       );
+    await call("recording.start", { cameraOnly: true });
     await app.evaluate(({ ipcMain }) => {
       globalThis.failedWrites = 0;
       ipcMain.removeHandler("capture:chunk");
@@ -333,9 +334,7 @@ test(
         throw new Error("Disk full");
       });
     });
-    await call("recording.start", { cameraOnly: true });
-    // The first recorder data can arrive after more than 1.4 seconds on a busy
-    // Windows desktop. Wait for the reported state, with a ten-second limit.
+    // Let the first write succeed, then wait for the next write to fail.
     let failed;
     const deadline = Date.now() + 10000;
     do {

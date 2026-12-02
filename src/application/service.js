@@ -418,11 +418,11 @@ export class Service {
   async beginRecording(id, options) {
     this.setRecording({ id, state: "starting", options });
     try {
-      await this.capture.start({ ...options, recordingId: id });
+      const capture = await this.capture.start({ ...options, recordingId: id });
       return this.setRecording({
         id,
         state: "recording",
-        startedAt: this.timestamp(),
+        startedAt: capture?.startedAt ?? this.timestamp(),
         pausedSeconds: 0,
         options,
       });
