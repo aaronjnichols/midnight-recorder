@@ -60,6 +60,80 @@ async function launch(t) {
   return { app, root, page, worker, call, suppressData };
 }
 
+async function failCameraRequests(worker, count, name = "NotReadableError") {
+  await worker.evaluate(
+    ({ count, name }) => {
+      const open = navigator.mediaDevices.getUserMedia.bind(
+        navigator.mediaDevices,
+      );
+      window.cameraRequests = 0;
+      window.cameraRequestIds = [];
+      navigator.mediaDevices.getUserMedia = async (constraints) => {
+        if (constraints.video) {
+          window.cameraRequestIds.push(constraints.video.deviceId?.exact);
+          if (++window.cameraRequests <= count)
+            throw new DOMException("Test camera startup error", name);
+        }
+        return open(constraints);
+      };
+    },
+    { count, name },
+  );
+}
+
+test(
+  "camera startup retries a device read error once",
+  { timeout: 25000 },
+  async (t) => {
+    const { call, worker } = await launch(t);
+    const camera = (await call("capture.devices")).find(
+      ({ kind }) => kind === "videoinput",
+    );
+    assert.ok(camera?.id);
+    await failCameraRequests(worker, 1);
+    assert.equal(
+      (await call("recording.start", { cameraOnly: true, cameraId: camera.id }))
+        .state,
+      "recording",
+    );
+    assert.deepEqual(await worker.evaluate(() => window.cameraRequestIds), [
+      camera.id,
+      camera.id,
+    ]);
+    const video = await call("recording.stop");
+    assert.ok(video.metadata.duration > 0);
+  },
+);
+
+test(
+  "camera startup reports a persistent device read error",
+  { timeout: 25000 },
+  async (t) => {
+    const { call, worker } = await launch(t);
+    await failCameraRequests(worker, 2);
+    await assert.rejects(
+      call("recording.start", { cameraOnly: true }),
+      /Could not open the selected camera.*Test camera startup error/,
+    );
+    assert.equal(await worker.evaluate(() => window.cameraRequests), 2);
+    assert.equal((await call("app.status")).recording.state, "idle");
+  },
+);
+
+test(
+  "camera startup does not retry denied access",
+  { timeout: 25000 },
+  async (t) => {
+    const { call, worker } = await launch(t);
+    await failCameraRequests(worker, 2, "NotAllowedError");
+    await assert.rejects(
+      call("recording.start", { cameraOnly: true }),
+      /Could not open the selected camera.*Test camera startup error/,
+    );
+    assert.equal(await worker.evaluate(() => window.cameraRequests), 1);
+  },
+);
+
 test(
   "capture without a first write fails before the app reports Recording",
   { timeout: 25000 },

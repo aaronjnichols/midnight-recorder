@@ -50,6 +50,31 @@ async function videoElement(stream) {
   return element;
 }
 
+async function openCamera(cameraId) {
+  const video =
+    cameraId && cameraId !== "default"
+      ? { deviceId: { exact: cameraId } }
+      : true;
+  const open = async () => {
+    try {
+      return await navigator.mediaDevices.getUserMedia({ video, audio: false });
+    } catch (error) {
+      throw new Error(`Could not open the selected camera. ${error.message}`, {
+        cause: error,
+      });
+    }
+  };
+  try {
+    return await open();
+  } catch (error) {
+    if (error.cause?.name !== "NotReadableError") throw error;
+  }
+  await new Promise((resolve) => setTimeout(resolve, 750));
+  if (inputEnded)
+    throw new Error("A recording input ended before startup completed.");
+  return open();
+}
+
 async function start(options) {
   queue = Promise.resolve();
   chunkError = null;
@@ -71,13 +96,7 @@ async function start(options) {
         );
     }
     if (options.cameraId || options.cameraOnly) {
-      cameraStream = await navigator.mediaDevices.getUserMedia({
-        video:
-          options.cameraId && options.cameraId !== "default"
-            ? { deviceId: { exact: options.cameraId } }
-            : true,
-        audio: false,
-      });
+      cameraStream = await openCamera(options.cameraId);
       addInput(cameraStream);
     }
     const output = new MediaStream();
