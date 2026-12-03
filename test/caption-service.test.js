@@ -660,6 +660,7 @@ test("captions from an existing transcript job do not run speech again", async (
   const job = await service.execute("captions.generate", {
     id: video.id,
     transcriptJobId: transcript.id,
+    replace: true,
     apply: true,
   });
   assert.equal(job.jobId, transcript.id);
@@ -669,6 +670,17 @@ test("captions from an existing transcript job do not run speech again", async (
   const done = await settle(service, job.jobId, ["applied", "failed"]);
   assert.equal(done.state, "applied", done.error);
   assert.equal(done.applied.added, 3);
+  // The same request again, for example a retry, does not apply again.
+  const history = (await stored(service, video.id)).past.length;
+  const retry = await service.execute("captions.generate", {
+    id: video.id,
+    transcriptJobId: transcript.id,
+    replace: true,
+    apply: true,
+  });
+  assert.equal(retry.state, "applied");
+  await settle(service, retry.jobId, ["applied"]);
+  assert.equal((await stored(service, video.id)).past.length, history);
   // A complete transcript job: a second caption request uses the same words.
   const again = await service.execute("captions.generate", {
     id: video.id,
@@ -682,6 +694,15 @@ test("captions from an existing transcript job do not run speech again", async (
   const cues = await service.execute("captions.draft", {
     jobId: again.jobId,
   });
+  // A draft that is not applied is not replaced under its client.
+  await assert.rejects(
+    service.execute("captions.generate", {
+      id: video.id,
+      transcriptJobId: transcript.id,
+      replace: true,
+    }),
+    /caption draft that is not applied/,
+  );
   assert.deepEqual(
     cues.cues.map((c) => c.text),
     ["Sentence0.", "Sentence1."],

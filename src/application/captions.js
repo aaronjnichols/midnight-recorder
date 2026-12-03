@@ -263,6 +263,10 @@ function message(state, status) {
   }
 }
 
+// Caption request states after which a new request from the same words can
+// replace the request.
+const FINISHED = ["applied", "cancelled", "failed", "no_audio", "no_speech"];
+
 export class CaptionJobs {
   constructor(service) {
     this.service = service;
@@ -517,14 +521,23 @@ export class CaptionJobs {
       };
       // The same request again returns the running job. After recognition,
       // a new request from the same words replaces a finished request.
+      // Only the request is compared, not the state of the job, so a retry
+      // after an apply does not apply again.
       const existing = this.intents.get(started.id);
       if (existing) {
-        const same = (value) =>
-          JSON.stringify({ ...value, revision: undefined });
-        if (same(existing) === same(intent)) return this.status(started.id);
-        if (started.state !== "complete" || existing.applying)
+        const request = ({ videoId, range, replace, apply }) =>
+          JSON.stringify({ videoId, range, replace, apply });
+        if (request(existing) === request(intent))
+          return this.status(started.id);
+        // A draft or a waiting apply belongs to its client. It is not
+        // replaced under that client.
+        if (started.state !== "complete")
           throw new Error(
             "Captions for this video are already being made. Poll captions.status or cancel the job.",
+          );
+        if (!FINISHED.includes(this.status(started.id).state))
+          throw new Error(
+            "This transcript job has a caption draft that is not applied. Apply it with captions.apply, or cancel it with captions.cancel, then try again.",
           );
       }
       this.intents.set(started.id, intent);
