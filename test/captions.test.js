@@ -412,3 +412,21 @@ test("the caption render plan gives visible cues and the style in pixels", () =>
   );
   assert.equal(plan.cues[1].text, "Line2.");
 });
+
+test("the caption box can fit the area or the text", () => {
+  const frame = { width: 1280, height: 720 };
+  const cue = { sourceStart: 1, sourceEnd: 2, text: "Hello" };
+  let t = applyCaptions(createTimeline(10), [cue], { ids }).timeline;
+  // Old and new tracks without the key use the area.
+  assert.equal(captionsOf(t).style.backgroundFit, undefined);
+  assert.equal(captionPlan(t, frame).backgroundFit, "area");
+  t = configureCaptions(t, { background: "#000000", backgroundFit: "text" });
+  assert.equal(captionsOf(t).style.backgroundFit, "text");
+  assert.equal(captionPlan(t, frame).backgroundFit, "text");
+  assert.throws(
+    () => configureCaptions(t, { backgroundFit: "line" }),
+    /backgroundFit/,
+  );
+  // Undo gives the old style back.
+  assert.equal(captionsOf(undo(t)).style.backgroundFit, undefined);
+});

@@ -480,7 +480,7 @@ A style change does not run recognition again. A new job for the same source aud
 
 ### Rendering
 
-All captions use one FFmpeg text filter. A command script changes the text of that filter at each caption start and turns it off at each caption end. The script has one time range for each caption, and FFmpeg compares the frame time with these ranges. A frame shows a caption when its time is in [start, end), the same rule as elements. Captions show over all elements. The video fades come after the captions, so the captions fade with the picture. The caption area uses the same box rules as a text element. The preview, frame inspection, and export are the same.
+All captions use one FFmpeg text filter. A command script changes the text of that filter at each caption start and turns it off at each caption end. The script has one time range for each caption, and FFmpeg compares the frame time with these ranges. A frame shows a caption when its time is in [start, end), the same rule as elements. Captions show over all elements. The video fades come after the captions, so the captions fade with the picture. The caption area uses the same box rules as a text element. The preview, frame inspection, and export are the same. The `background` fills the full caption area by default (`backgroundFit` `area`). With `backgroundFit` `text`, the background is one box around the text of each caption, with the same padding. The box moves with the text in the area, by `align` and `verticalAlign`. Lines of different length share one box, as wide as the longest line. The desktop editor does not have a control for `backgroundFit` yet. Use `captions.configure` through the CLI or MCP.
 
 ### Example
 
@@ -491,7 +491,7 @@ node src/agent/cli.js captions.draft '{"jobId":"JOB_ID","limit":50}'
 node src/agent/cli.js captions.apply '{"jobId":"JOB_ID","revision":"REVISION"}'
 node src/agent/cli.js captions.list '{"id":"VIDEO_ID","start":8,"end":12}'
 node src/agent/cli.js captions.update '{"id":"VIDEO_ID","cueId":"CUE_ID","text":"Video editing, compositing,\npainting, sculpting,"}'
-node src/agent/cli.js captions.configure '{"id":"VIDEO_ID","background":"#000000","backgroundOpacity":0.55,"size":0.05}'
+node src/agent/cli.js captions.configure '{"id":"VIDEO_ID","background":"#000000","backgroundOpacity":0.55,"size":0.05,"backgroundFit":"text"}'
 node src/agent/cli.js inspect.start '{"id":"VIDEO_ID","timestamps":[8.28,9.86,11.4],"revision":"REVISION"}'
 node src/agent/cli.js captions.generate '{"id":"VIDEO_ID","start":20,"end":40,"replace":true,"apply":true}'
 ```

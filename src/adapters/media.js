@@ -192,18 +192,38 @@ export function shapeScript(op) {
 function textOptions(op, files, colors, name = "drawtext") {
   const align = { left: "L", center: "C", right: "R" }[op.align];
   const valign = { top: "T", middle: "M", bottom: "B" }[op.verticalAlign];
+  const inner = {
+    x: op.x + op.padding,
+    y: op.y + op.padding,
+    width: op.width - 2 * op.padding,
+    height: op.height - 2 * op.padding,
+  };
+  // A caption box that fits the text: the box is the text with the padding
+  // around it, at its aligned place in the inner box. drawtext measures the
+  // text of each frame, so the box follows each caption.
+  const fit = op.backgroundFit === "text";
+  const place = (start, size, measure, part) =>
+    part === 0 ? `${start}` : `${start}+(${size}-${measure})*${part}`;
+  const position = fit
+    ? [
+        `x=${place(inner.x, inner.width, "text_w", { L: 0, C: 0.5, R: 1 }[align])}`,
+        `y=${place(inner.y, inner.height, "text_h", { T: 0, M: 0.5, B: 1 }[valign])}`,
+      ]
+    : // The box with its border is exactly the element box. The border
+      // width is the padding around the inner text box.
+      [
+        `x=${inner.x}`,
+        `y=${inner.y}`,
+        `boxw=${inner.width}`,
+        `boxh=${inner.height}`,
+      ];
   const options = [
     `fontfile=${files.font}`,
     `textfile=${files.text}`,
     "expansion=none",
     `fontsize=${op.fontSize}`,
     `fontcolor=${colors.text}`,
-    // The box with its border is exactly the element box. The border width
-    // is the padding around the inner text box.
-    `x=${op.x + op.padding}`,
-    `y=${op.y + op.padding}`,
-    `boxw=${op.width - 2 * op.padding}`,
-    `boxh=${op.height - 2 * op.padding}`,
+    ...position,
     "box=1",
     `boxborderw=${op.padding}`,
     `boxcolor=${colors.box}`,

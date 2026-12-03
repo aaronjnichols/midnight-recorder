@@ -5,6 +5,7 @@ import { FONTS, ALIGN, VERTICAL_ALIGN } from "../domain/elements.js";
 import {
   CAPTION_LIMITS,
   CAPTION_STYLE,
+  BACKGROUND_FITS,
   buildCues,
   lineCharsFor,
   captionsOf,
@@ -83,6 +84,12 @@ const style = {
     true,
   ),
   backgroundOpacity: number("Fill opacity from 0 to 1. Default 0.6.", 0, 1),
+  backgroundFit: {
+    type: "string",
+    enum: BACKGROUND_FITS,
+    description:
+      "Size of the background. area fills the full caption area (default). text is one box around the text of each caption, placed by align and verticalAlign.",
+  },
   outline: color(
     "Dark line around each letter as #RRGGBB, or none. Default #000000.",
     true,

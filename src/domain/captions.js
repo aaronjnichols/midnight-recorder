@@ -351,6 +351,8 @@ function checkStyle(v) {
   choice("align", v.align, ALIGN);
   choice("verticalAlign", v.verticalAlign, VERTICAL_ALIGN);
   between("backgroundOpacity", v.backgroundOpacity, 0, 1);
+  if (v.backgroundFit !== undefined)
+    choice("backgroundFit", v.backgroundFit, BACKGROUND_FITS);
   v.color = color("color", v.color);
   v.background = color("background", v.background, true);
   v.outline = color("outline", v.outline, true);
@@ -629,7 +631,10 @@ export function deleteCue(timeline, cueId) {
   });
 }
 
-const STYLE_KEYS = Object.keys(CAPTION_STYLE);
+// backgroundFit is optional. Without it, the background fills the area, as
+// in tracks from before this key existed.
+export const BACKGROUND_FITS = ["area", "text"];
+const STYLE_KEYS = [...Object.keys(CAPTION_STYLE), "backgroundFit"];
 
 // Show or hide captions, or change the shared style. Speech recognition does
 // not run again.
@@ -725,5 +730,9 @@ export function captionPlan(timeline, frame) {
     .filter((c) => c.visibility !== "none" && c.end > c.start)
     .map(({ start, end, text }) => ({ start, end, text }));
   if (!cues.length) return null;
-  return { ...textBoxPixels(captions.style, frame), cues };
+  return {
+    ...textBoxPixels(captions.style, frame),
+    backgroundFit: captions.style.backgroundFit ?? "area",
+    cues,
+  };
 }

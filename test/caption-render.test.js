@@ -309,3 +309,49 @@ test(
     assert.ok(elapsed < 60000, `Export took ${elapsed} ms.`);
   },
 );
+
+test("a caption box that fits the text is only around the text, in its aligned place", async () => {
+  const root = await workspace("caption-fit-");
+  const source = await plainSource(root);
+  const media = new Media();
+  const metadata = await media.probe(source);
+  const area = {
+    x: 0.1,
+    y: 0.55,
+    width: 0.8,
+    height: 0.35,
+    size: 0.05,
+    background: "#FF0000",
+    backgroundOpacity: 1,
+  };
+  const render = async (name, style) => {
+    const timeline = withCues(
+      createTimeline(metadata.duration),
+      [cue(0.5, 1.5, "Hi"), cue(1.5, 2.5, "A much longer caption")],
+      { ...area, ...style },
+    );
+    const file = path.join(root, `${name}.mp4`);
+    await media.export({ path: source, metadata, timeline }, file);
+    return [region(frame(file, 30), isRed), region(frame(file, 60), isRed)];
+  };
+  const [areaShort] = await render("area", {});
+  // The full area: x 64 to 576, y 198 to 324.
+  assert.ok(areaShort.minX <= 66 && areaShort.maxX >= 574, JSON.stringify(areaShort));
+  const [short, long] = await render("fit", { backgroundFit: "text" });
+  for (const box of [short, long]) {
+    // Centered, at the bottom of the area, and lower than the area.
+    assert.ok(Math.abs((box.minX + box.maxX) / 2 - 320) <= 3, JSON.stringify(box));
+    assert.ok(Math.abs(box.maxY - 323) <= 2, JSON.stringify(box));
+    assert.ok(box.minY > 250, JSON.stringify(box));
+  }
+  assert.ok(short.maxX - short.minX < 100, JSON.stringify(short));
+  assert.ok(long.maxX - long.minX > 2 * (short.maxX - short.minX));
+  assert.ok(long.minX > 66, JSON.stringify(long));
+  const [top] = await render("top", {
+    backgroundFit: "text",
+    verticalAlign: "top",
+    align: "left",
+  });
+  assert.ok(Math.abs(top.minY - 198) <= 2, JSON.stringify(top));
+  assert.ok(Math.abs(top.minX - 64) <= 2, JSON.stringify(top));
+});
