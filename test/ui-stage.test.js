@@ -220,3 +220,22 @@ test("layer rows, new elements, field units, text fit, and fade notes", () => {
     /0\.4 s/,
   );
 });
+
+test("a resize keeps a thin side that is below the minimum, also at the frame edge", () => {
+  const line = { x: 0.1, y: 0.001, width: 0.5, height: 0.002 };
+  // A handle on the thin side that moves inward does not make it thicker
+  // or move it out of the frame.
+  assert.deepEqual(resizeBox(line, "n", 0, 0.001, 0.01), line);
+  assert.deepEqual(resizeBox(line, "ne", 0.1, 0.0005, 0.01), {
+    ...line,
+    width: 0.6,
+  });
+  // A drag can make it thicker.
+  assert.deepEqual(resizeBox(line, "s", 0, 0.02, 0.01), {
+    ...line,
+    height: 0.022,
+  });
+  // Shapes use the shape minimum.
+  const box = { x: 0.2, y: 0.2, width: 0.3, height: 0.2 };
+  assert.equal(resizeBox(box, "s", 0, -0.5, 0.002).height, 0.002);
+});

@@ -4,7 +4,7 @@
 // outlines and handles. A text draft shows in the draft view, in place of the
 // rendered text and never over it, until the exact preview is ready.
 import { duration } from "../domain/timeline.js";
-import { describeElements } from "../domain/elements.js";
+import { describeElements, LIMITS } from "../domain/elements.js";
 import { draftBaseRevision } from "../domain/inspection.js";
 import { createDraftView } from "./draft-view.js";
 import {
@@ -51,7 +51,6 @@ const HANDLE_NAMES = {
   w: "left",
 };
 const COLOR_KEYS = ["background", "outline", "fill", "stroke"];
-const MIN_SIZE = 0.01;
 const SVG = "http://www.w3.org/2000/svg";
 // A press that moves less than this is a click, so a double-click on a box
 // does not save a small move.
@@ -1010,7 +1009,13 @@ export function createElementEditor({
           ? moveArrowEnd(origin, handle, p)
           : moveArrow(origin, dx, dy)
         : mode === "resize"
-          ? resizeBox(origin, handle, dx, dy, MIN_SIZE)
+          ? resizeBox(
+              origin,
+              handle,
+              dx,
+              dy,
+              gesture.type === "text" ? LIMITS.minBox : LIMITS.minShape,
+            )
           : moveBox(origin, dx, dy);
     draw(gesture.current);
   }

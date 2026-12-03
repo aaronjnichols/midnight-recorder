@@ -40,16 +40,20 @@ export function moveBox(box, dx, dy) {
 }
 
 // Resize from a handle: n, s, e, w, ne, nw, se, or sw. The opposite edge
-// stays. The box stays in the frame and at least `min` wide and high.
+// stays. The box stays in the frame and at least `min` wide and high. A
+// side that is already less than `min` does not become smaller, and it
+// does not grow unless the drag makes it larger.
 export function resizeBox(box, handle, dx, dy, min = 0.01) {
   let left = box.x,
     right = box.x + box.width,
     top = box.y,
     bottom = box.y + box.height;
-  if (handle.includes("w")) left = clamp(left + dx, 0, right - min);
-  if (handle.includes("e")) right = clamp(right + dx, left + min, 1);
-  if (handle.includes("n")) top = clamp(top + dy, 0, bottom - min);
-  if (handle.includes("s")) bottom = clamp(bottom + dy, top + min, 1);
+  const wide = Math.min(min, box.width),
+    high = Math.min(min, box.height);
+  if (handle.includes("w")) left = clamp(left + dx, 0, right - wide);
+  if (handle.includes("e")) right = clamp(right + dx, left + wide, 1);
+  if (handle.includes("n")) top = clamp(top + dy, 0, bottom - high);
+  if (handle.includes("s")) bottom = clamp(bottom + dy, top + high, 1);
   left = r4(left);
   right = r4(right);
   top = r4(top);

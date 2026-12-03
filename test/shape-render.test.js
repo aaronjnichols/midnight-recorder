@@ -403,3 +403,25 @@ test("element fades and video fades change opacity at the expected frames", asyn
   assert.ok(Math.abs(level(0.45, 0.55) / full - 0.5) < 0.12, "Half at 0.5 s.");
   assert.ok(level(3.9, 3.98) < full * 0.15, "Sound ends silent.");
 });
+
+test("a thin line rectangle of an odd pixel height is one solid line", async () => {
+  const root = await workspace("thin-line-");
+  const file = await source(root);
+  // 360 x 0.008 = 2.88, so 3 pixels high, with the default line color only.
+  const timeline = addElement(createTimeline(3), 3, "line", {
+    type: "rectangle",
+    start: 0,
+    end: 3,
+    x: 0.1,
+    y: 0.5,
+    width: 0.8,
+    height: 0.008,
+    strokeWidth: 0.01,
+  });
+  const frame = frameAt(await render(root, file, timeline, "line"), 1, 640, 360);
+  const rows = [];
+  for (let y = 175; y < 190; y++) if (gray(frame, 320, y) > 100) rows.push(y);
+  assert.ok(rows.length >= 3, JSON.stringify(rows));
+  // No dark gap between the first and the last lit row.
+  assert.equal(rows.at(-1) - rows[0] + 1, rows.length, JSON.stringify(rows));
+});

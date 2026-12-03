@@ -167,8 +167,13 @@ export function shapeScript(op) {
       );
     // A line that is at least half of the smaller side covers the whole
     // shape. Fill the shape with the line color. An inset path would have
-    // no size, which Cairo rejects.
-    if (op.strokeWidth && Math.min(op.width, op.height) <= 2 * op.strokeWidth)
+    // no size, which Cairo rejects. The line width is rounded down, so a
+    // side of an odd number of pixels, one more than two lines, is also
+    // filled: two lines with a 1 pixel gap do not show as one line.
+    if (
+      op.strokeWidth &&
+      Math.min(op.width, op.height) <= 2 * op.strokeWidth + 1
+    )
       lines.push(`setrgba ${rgb(op.stroke)} 1`, draw(0), "fill");
     else if (op.strokeWidth)
       lines.push(
