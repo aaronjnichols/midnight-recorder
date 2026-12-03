@@ -81,6 +81,10 @@ export const LIMITS = {
   minSeconds: 0.05,
   maxFade: 10,
   minArrow: 0.02,
+  // The smallest box width or height. A thin rectangle or ellipse can be a
+  // line. A text box needs room for text. Each draws at least 1 pixel.
+  minBox: 0.01,
+  minShape: 0.002,
 };
 export const ELEMENT_TYPES = ["text", "rectangle", "ellipse", "arrow"];
 export const FONTS = ["sans", "serif", "mono"];
@@ -133,11 +137,11 @@ export function checkText(value, limits = LIMITS) {
     throw new Error(`Text must be at most ${limits.lines} lines.`);
   return text;
 }
-export function checkBox(v) {
+export function checkBox(v, min = LIMITS.minBox) {
   between("x", v.x, 0, 1);
   between("y", v.y, 0, 1);
-  between("width", v.width, 0.01, 1);
-  between("height", v.height, 0.01, 1);
+  between("width", v.width, min, 1);
+  between("height", v.height, min, 1);
   if (v.x + v.width > 1 + 1e-9 || v.y + v.height > 1 + 1e-9)
     throw new Error(
       "The element box must be inside the frame. x + width and y + height must be at most 1.",
@@ -232,7 +236,7 @@ function shapeDefaults() {
   };
 }
 function checkShape(v) {
-  checkBox(v);
+  checkBox(v, LIMITS.minShape);
   v.fill = color("fill", v.fill, true);
   between("fillOpacity", v.fillOpacity, 0, 1);
   v.stroke = color("stroke", v.stroke, true);

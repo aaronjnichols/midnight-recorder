@@ -355,7 +355,7 @@ Rectangle and ellipse:
 | Property          | Values                               | Default   |
 | ----------------- | ------------------------------------ | --------- |
 | `x`, `y`          | 0 to 1                               | 0.3, 0.3  |
-| `width`, `height` | 0.01 to 1                            | 0.4, 0.3  |
+| `width`, `height` | 0.002 to 1. A thin box is a line.   | 0.4, 0.3  |
 | `fill`            | `#RRGGBB` or `none`                  | `none`    |
 | `fillOpacity`     | 0 to 1                               | 0.25      |
 | `stroke`          | `#RRGGBB` or `none`. The line color. | `#EBCB8B` |

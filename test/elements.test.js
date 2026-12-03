@@ -504,3 +504,41 @@ test("the render plan maps boxes to pixels and times to edited seconds in layer 
     ["left", "bottom", 0],
   );
 });
+
+test("thin rectangles and ellipses can be 0.002 wide or high, text boxes 0.01", async () => {
+  const { elementCommands } = await import("../src/application/elements.js");
+  const add = elementCommands.find((c) => c.name === "element.add");
+  assert.equal(add.inputSchema.properties.width.minimum, 0.002);
+  assert.equal(add.inputSchema.properties.height.minimum, 0.002);
+  const line = (type, extra) => ({
+    type,
+    start: 0,
+    end: 2,
+    x: 0.1,
+    y: 0.5,
+    width: 0.5,
+    height: 0.002,
+    fill: "#FFFFFF",
+    stroke: "none",
+    ...extra,
+  });
+  let t = createTimeline(10);
+  t = addElement(t, 10, "h", line("rectangle"));
+  t = addElement(t, 10, "v", line("ellipse", { width: 0.002, height: 0.3 }));
+  assert.throws(
+    () => addElement(t, 10, "x", line("rectangle", { height: 0.001 })),
+    /height must be/,
+  );
+  assert.throws(
+    () => addElement(t, 10, "y", text({ width: 0.005 })),
+    /width must be/,
+  );
+  assert.throws(
+    () => updateElement(t, 10, "h", { height: 0.0015 }),
+    /height must be/,
+  );
+  // At least one pixel on screen, also below one pixel of the frame.
+  const plan = renderPlan(t, { width: 320, height: 180 });
+  assert.equal(plan.find((op) => op.id === "h").height, 1);
+  assert.equal(plan.find((op) => op.id === "v").width, 1);
+});

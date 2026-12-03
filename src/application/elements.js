@@ -86,13 +86,13 @@ const elementProperties = {
     1,
   ),
   width: number(
-    "Text, rectangle, ellipse. Box width as a fraction of the frame width, 0.01 to 1. x + width must be at most 1. Default 0.8 (text) or 0.4.",
-    0.01,
+    `Text, rectangle, ellipse. Box width as a fraction of the frame width, ${LIMITS.minBox} to 1 for text, ${LIMITS.minShape} to 1 for a rectangle or ellipse (a thin one is a line). x + width must be at most 1. Default 0.8 (text) or 0.4.`,
+    LIMITS.minShape,
     1,
   ),
   height: number(
-    "Text, rectangle, ellipse. Box height as a fraction of the frame height, 0.01 to 1. y + height must be at most 1. Default 0.2 (text) or 0.3.",
-    0.01,
+    `Text, rectangle, ellipse. Box height as a fraction of the frame height, ${LIMITS.minBox} to 1 for text, ${LIMITS.minShape} to 1 for a rectangle or ellipse (a thin one is a line). y + height must be at most 1. Default 0.2 (text) or 0.3.`,
+    LIMITS.minShape,
     1,
   ),
   x1: number(
