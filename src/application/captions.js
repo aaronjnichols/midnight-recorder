@@ -93,7 +93,7 @@ const LIMITS_TEXT = `At most ${CAPTION_LIMITS.cues} captions per video, ${CAPTIO
 export const captionCommands = [
   define(
     "captions.generate",
-    `Make captions from the English speech in a video, on this computer. Returns a job ID. Poll captions.status. With apply true, the captions apply when recognition is complete, if the video did not change; otherwise the job keeps a draft for captions.apply. Recognition reads the full source audio, also for a range. ${LIMITS_TEXT}`,
+    `Make captions from the English speech in a video, on this computer. Returns a job ID. Poll captions.status. With apply true, the captions apply when recognition is complete, if the video did not change; otherwise the job keeps a draft for captions.apply. Recognition reads the full source audio, also for a range. To use the words of a transcript job of this video, give transcriptJobId: then recognition does not run again, and the caption job ID is the transcript job ID. ${LIMITS_TEXT}`,
     {
       ...id,
       start: number("Optional range start in edited seconds.", 0),
@@ -115,6 +115,9 @@ export const captionCommands = [
         maxItems: 50,
         items: { type: "string", minLength: 1, maxLength: 80 },
       },
+      transcriptJobId: string(
+        "Optional job ID from transcript.start or an earlier captions.generate of this video. The job must be running or complete. Its words make the captions, so no new recognition runs. Do not give vocabulary with it.",
+      ),
     },
     ["id"],
   ),
@@ -391,7 +394,12 @@ export class CaptionJobs {
   // a cancel, a failure, or a draft without speech.
   async autoApply(jobId) {
     const { job, entry, intent } = this.get(jobId);
+    // A later request from the same words can replace the request that
+    // asked for this apply.
     if (
+      !intent.apply ||
+      intent.applied ||
+      intent.applying ||
       intent.cancelled ||
       job.state !== "complete" ||
       ["no_audio", "no_speech"].includes(entry.result.outcome)
@@ -430,8 +438,54 @@ export class CaptionJobs {
     }
   }
 
+  // A new speech recognition, or the running one with the same options.
+  async recognize(args) {
+    const { transcriptJobs, transcription } = this.service;
+    const capability = await (transcription?.capabilities?.() ??
+      Promise.resolve({ available: false }));
+    if (!capability.available)
+      throw new Error(
+        "Speech recognition is not set up on this computer. Run npm run setup:transcription in the app folder, then start the app again.",
+      );
+    return transcriptJobs.execute("transcript.start", {
+      id: args.id,
+      ...(args.vocabulary ? { vocabulary: args.vocabulary } : {}),
+    });
+  }
+
+  // A transcript job of this video that has, or will have, the words.
+  async transcriptJob(video, args) {
+    const { jobs, transcriptJobs } = this.service;
+    if (args.vocabulary)
+      throw new Error(
+        "vocabulary is for a new recognition. Give transcriptJobId or vocabulary, not both.",
+      );
+    const job = jobs.get(args.transcriptJobId),
+      entry = transcriptJobs.data.get(args.transcriptJobId);
+    if (!job || job.kind !== "transcript" || !entry)
+      throw new Error(
+        "Transcript job was not found. Start a new job after an app restart.",
+      );
+    if (job.videoId !== video.id)
+      throw new Error(
+        "This transcript job belongs to another video. Use a job of this video.",
+      );
+    if (job.state !== "running" && job.state !== "complete")
+      throw new Error(
+        `This transcript job is ${job.state}${job.error ? `: ${job.error}` : ""}. Start captions.generate without transcriptJobId.`,
+      );
+    if (
+      job.state === "complete" &&
+      !(await transcriptJobs.sourceCurrent(video, entry))
+    )
+      throw new Error(
+        "The source file changed after this transcript. Start captions.generate without transcriptJobId.",
+      );
+    return job;
+  }
+
   async execute(name, args) {
-    const { library, transcriptJobs, transcription } = this.service;
+    const { library, transcriptJobs } = this.service;
     if (name === "captions.generate") {
       const video = await library.get(args.id);
       const total = duration(video.timeline);
@@ -451,16 +505,9 @@ export class CaptionJobs {
         throw new Error(
           "This video has captions. Set replace to true to replace them. Labels and shapes do not change.",
         );
-      const capability = await (transcription?.capabilities?.() ??
-        Promise.resolve({ available: false }));
-      if (!capability.available)
-        throw new Error(
-          "Speech recognition is not set up on this computer. Run npm run setup:transcription in the app folder, then start the app again.",
-        );
-      const started = await transcriptJobs.execute("transcript.start", {
-        id: args.id,
-        ...(args.vocabulary ? { vocabulary: args.vocabulary } : {}),
-      });
+      const started = args.transcriptJobId
+        ? await this.transcriptJob(video, args)
+        : await this.recognize(args);
       const intent = {
         videoId: video.id,
         range,
@@ -468,15 +515,17 @@ export class CaptionJobs {
         apply: Boolean(args.apply),
         revision: editRevision(video),
       };
-      // The same request again returns the running job.
+      // The same request again returns the running job. After recognition,
+      // a new request from the same words replaces a finished request.
       const existing = this.intents.get(started.id);
       if (existing) {
         const same = (value) =>
           JSON.stringify({ ...value, revision: undefined });
         if (same(existing) === same(intent)) return this.status(started.id);
-        throw new Error(
-          "Captions for this video are already being made. Poll captions.status or cancel the job.",
-        );
+        if (started.state !== "complete" || existing.applying)
+          throw new Error(
+            "Captions for this video are already being made. Poll captions.status or cancel the job.",
+          );
       }
       this.intents.set(started.id, intent);
       if (intent.apply)

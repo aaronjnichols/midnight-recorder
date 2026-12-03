@@ -496,6 +496,12 @@ node src/agent/cli.js inspect.start '{"id":"VIDEO_ID","timestamps":[8.28,9.86,11
 node src/agent/cli.js captions.generate '{"id":"VIDEO_ID","start":20,"end":40,"replace":true,"apply":true}'
 ```
 
+If a transcript job of the video exists, give its ID as `transcriptJobId`. The captions then use the words of that job, and recognition does not run again. The job must be running or complete, and the source file must not have changed. The caption job ID is then the transcript job ID. A new request from the same words replaces a finished caption request of that job.
+
+```
+node src/agent/cli.js captions.generate '{"id":"VIDEO_ID","transcriptJobId":"JOB_ID","replace":true,"apply":true}'
+```
+
 Agent procedure:
 
 1. Start a job without `apply`, and poll `captions.status` until the state is `draft`.

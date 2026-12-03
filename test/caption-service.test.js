@@ -9,8 +9,12 @@ import { Library } from "../src/adapters/library.js";
 // the test finishes it, so the test can change the video during recognition.
 function speech({ available = true } = {}) {
   const calls = [];
+  // The size and time of the source file. A test can change them.
+  const file = { size: 5, mtimeMs: 1 };
   return {
     calls,
+    file,
+    fingerprint: async () => ({ ...file }),
     capabilities: async () =>
       available
         ? { available: true }
@@ -643,4 +647,103 @@ test("review 6: a range without kept speech keeps the existing captions", async 
     /No speech.*Nothing changed/,
   );
   assert.deepEqual(await stored(service, video.id), cutBefore);
+});
+
+test("captions from an existing transcript job do not run speech again", async () => {
+  const { service, video, transcription } = await setup();
+  const command = commands.find((c) => c.name === "captions.generate");
+  assert.equal(command.inputSchema.properties.transcriptJobId.type, "string");
+  // A running transcript job: the captions wait for it.
+  const transcript = await service.execute("transcript.start", {
+    id: video.id,
+  });
+  const job = await service.execute("captions.generate", {
+    id: video.id,
+    transcriptJobId: transcript.id,
+    apply: true,
+  });
+  assert.equal(job.jobId, transcript.id);
+  transcription.calls[0].resolve(
+    result([0, 2, 4].map((at, i) => sentence(i, at))),
+  );
+  const done = await settle(service, job.jobId, ["applied", "failed"]);
+  assert.equal(done.state, "applied", done.error);
+  assert.equal(done.applied.added, 3);
+  // A complete transcript job: a second caption request uses the same words.
+  const again = await service.execute("captions.generate", {
+    id: video.id,
+    transcriptJobId: transcript.id,
+    replace: true,
+    start: 0,
+    end: 3,
+  });
+  const draft = await settle(service, again.jobId, ["draft", "failed"]);
+  assert.equal(draft.state, "draft", draft.error);
+  const cues = await service.execute("captions.draft", {
+    jobId: again.jobId,
+  });
+  assert.deepEqual(
+    cues.cues.map((c) => c.text),
+    ["Sentence0.", "Sentence1."],
+  );
+  const applied = await service.execute("captions.apply", {
+    jobId: again.jobId,
+  });
+  assert.deepEqual([applied.added, applied.removed], [2, 2]);
+  assert.equal(transcription.calls.length, 1, "No new recognition.");
+  // The words of a changed source file are not used.
+  transcription.file.mtimeMs = 2;
+  await assert.rejects(
+    service.execute("captions.generate", {
+      id: video.id,
+      transcriptJobId: transcript.id,
+      replace: true,
+    }),
+    /source file changed/,
+  );
+  transcription.file.mtimeMs = 1;
+
+  // Wrong requests fail before any work.
+  const generate = (extra) =>
+    service.execute("captions.generate", {
+      id: video.id,
+      replace: true,
+      ...extra,
+    });
+  await assert.rejects(
+    generate({ transcriptJobId: "missing" }),
+    /Transcript job was not found/,
+  );
+  await assert.rejects(
+    generate({ transcriptJobId: transcript.id, vocabulary: ["HEC-RAS"] }),
+    /vocabulary/,
+  );
+  const file = path.join(path.dirname(video.path), "..", "..", "other.webm");
+  await writeFile(file, "other video");
+  const other = await service.execute("library.import", { path: file });
+  await assert.rejects(
+    service.execute("captions.generate", {
+      id: other.id,
+      transcriptJobId: transcript.id,
+    }),
+    /another video/,
+  );
+  // A failed transcript job cannot make captions.
+  const failing = await service.execute("transcript.start", { id: other.id });
+  transcription.calls[1].reject(new Error("Engine failed."));
+  for (let i = 0; i < 200; i++) {
+    const s = await service.execute("transcript.status", {
+      jobId: failing.id,
+    });
+    if (s.state !== "running") break;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  await assert.rejects(
+    service.execute("captions.generate", {
+      id: other.id,
+      transcriptJobId: failing.id,
+    }),
+    /failed/,
+  );
+  assert.equal(transcription.calls.length, 2);
 });
