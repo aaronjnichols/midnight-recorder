@@ -271,6 +271,17 @@ Each change is one step in the edit history. `edit.undo` and `edit.redo` use the
 
 A reset is one undo step. Libraries from earlier versions load without changes. Their videos have no captions and no split marks.
 
+`edit.batch` applies many edits in one command, and saves them as one undo step. Each step has a `command` and its `args`, without `id`. A step can use `edit.trim`, `edit.cut`, `edit.configure`, `element.add`, `element.update`, `element.remove`, `element.order`, `captions.add`, `captions.update`, `captions.delete`, or `captions.configure`. At most 200 steps.
+
+- Each step sees the result of the steps before it. Cut times are edited times, so give cuts from the end of the video to the start.
+- If a step fails, nothing is saved. The error gives the step number and the command.
+- An optional `revision` rejects the batch if the edits changed.
+- The result gives the video, the new `revision`, and `steps`, with the new `elementId` or `cueId` of each step.
+
+```
+node src/agent/cli.js edit.batch '{"id":"VIDEO_ID","revision":"REVISION","steps":[{"command":"edit.cut","args":{"start":80,"end":95}},{"command":"edit.cut","args":{"start":12,"end":14.5}},{"command":"element.add","args":{"type":"text","text":"Step 1","start":2,"end":6}}]}'
+```
+
 ## Coordinates
 
 - Values are from 0 to 1 of the rendered frame. The origin is the top left corner. x increases to the right. y increases down.

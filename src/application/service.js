@@ -30,6 +30,7 @@ import {
   executeElement,
   elementPlacement,
 } from "./elements.js";
+import { batchCommands, executeBatch } from "./batch.js";
 
 import {
   setShortcut,
@@ -273,6 +274,7 @@ export const commands = [
   ),
   ...elementCommands,
   ...captionCommands,
+  ...batchCommands,
   define(
     "export.start",
     "Export an edited MP4 with its elements. Returns a job ID. The export uses the edits at the time of this command. Later edits do not change it.",
@@ -700,6 +702,13 @@ export class Service {
     if (name.startsWith("element.")) return executeElement(this, name, args);
     if (name === "parts.list")
       return describeParts(await this.library.get(args.id));
+    if (name === "edit.batch")
+      return executeBatch(this, args, (step, stepArgs) =>
+        validate(
+          commands.find((c) => c.name === step),
+          stepArgs,
+        ),
+      );
     if (name.startsWith("edit.")) {
       const video = await this.library.get(args.id);
       const action = name.slice(5);

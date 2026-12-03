@@ -260,6 +260,15 @@ export const elementPlacement = (video) =>
 const described = (video, elementId) =>
   describeElements(video.timeline).find((e) => e.id === elementId);
 
+// The optional guard of element.update: fail if the stored text changed.
+export function checkExpectedText(timeline, elementId, expectedText) {
+  if (expectedText === undefined) return;
+  const stored = elementsOf(timeline).find((e) => e.id === elementId);
+  if (stored && stored.type !== "text")
+    throw new Error(`A ${stored.type} element does not use expectedText.`);
+  if (stored && stored.text !== expectedText) throw new Error(TEXT_CONFLICT);
+}
+
 export async function executeElement(service, name, args) {
   const { library } = service;
   const video = await library.get(args.id);
@@ -275,12 +284,7 @@ export async function executeElement(service, name, args) {
       elements: describeElements(timeline),
     };
   const { id, elementId, expectedText, ...values } = args;
-  if (expectedText !== undefined) {
-    const stored = elementsOf(timeline).find((e) => e.id === elementId);
-    if (stored && stored.type !== "text")
-      throw new Error(`A ${stored.type} element does not use expectedText.`);
-    if (stored && stored.text !== expectedText) throw new Error(TEXT_CONFLICT);
-  }
+  checkExpectedText(timeline, elementId, expectedText);
   let edited,
     target = elementId;
   if (name === "element.add") {

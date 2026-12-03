@@ -142,6 +142,18 @@ function change({ splits, ...timeline }, value) {
   return next;
 }
 
+// The result of many changes as one history step: the history of `before`
+// and one entry with the state of `before`. One undo then removes all of the
+// changes. If nothing changed, no step is added.
+export function asOneStep(before, after) {
+  if (after === before) return before;
+  return {
+    ...after,
+    past: remember(before.past, snapshot(before)),
+    future: [],
+  };
+}
+
 export function trim(timeline, start, end) {
   if (
     !Number.isFinite(start) ||

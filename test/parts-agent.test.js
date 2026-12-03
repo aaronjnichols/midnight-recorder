@@ -218,6 +218,40 @@ test(
       ["kept", "removed", "removed", "removed", "kept"],
     );
 
+    // A batch through MCP is one history step. One CLI undo removes it.
+    assert.ok(names.includes("edit.batch"));
+    const beforeBatch = await cli("library.get", { id });
+    const batch = await mcp("edit.batch", {
+      id,
+      steps: [
+        {
+          command: "element.add",
+          args: { type: "text", text: "A", start: 0, end: 1 },
+        },
+        {
+          command: "element.add",
+          args: {
+            type: "rectangle",
+            start: 0,
+            end: 1,
+            x: 0.1,
+            y: 0.1,
+            width: 0.2,
+            height: 0.2,
+          },
+        },
+      ],
+    });
+    assert.equal(
+      batch.timeline.history.undo,
+      beforeBatch.timeline.history.undo + 1,
+    );
+    assert.deepEqual(
+      batch.steps.map((s) => s.elementId),
+      batch.timeline.elements.map((e) => e.id),
+    );
+    assert.deepEqual((await cli("edit.undo", { id })).timeline.elements, []);
+
     // A real render of the word cut: 3.5 seconds less.
     const output = path.join(root, "word-cut.mp4");
     const started = await cli("export.start", { id, path: output });
