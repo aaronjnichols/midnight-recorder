@@ -16,6 +16,27 @@ export function draftFrameIndex(timeline, seconds, rate) {
   return Math.min(last, Math.floor(seconds * rate + 1e-6));
 }
 
+// All layers of one output frame, for an exact picture of that frame without
+// a render of the full video. ops are the shown elements, bottom first.
+// captions has the caption style and the shown cue, or is null. The video
+// fades apply after these layers, by the frame time.
+export function exactFramePlan(timeline, frame, seconds, rate) {
+  const total = duration(timeline);
+  const frameIndex = draftFrameIndex(timeline, seconds, rate);
+  const time = frameIndex / rate;
+  const shown = (op) =>
+    time >= op.start - FRAME_EDGE && time < op.end - FRAME_EDGE;
+  const all = captionPlan(timeline, frame);
+  const cues = all?.cues.filter(shown) ?? [];
+  return {
+    frameIndex,
+    seconds: time,
+    sourceSeconds: sourceTime(timeline, Math.min(time, total)),
+    ops: renderPlan(timeline, frame).filter(shown),
+    captions: cues.length ? { ...all, cues } : null,
+  };
+}
+
 export function draftFramePlan(timeline, frame, elementId, seconds, rate) {
   const list = elementsOf(timeline);
   const layer = list.findIndex((e) => e.id === elementId);

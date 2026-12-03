@@ -1,7 +1,8 @@
 import path from "node:path";
 import { mkdir, mkdtemp, rm, stat, readFile } from "node:fs/promises";
-import { run } from "./media.js";
+import { run, FRAME_RATE } from "./media.js";
 import { sourceTime } from "../domain/timeline.js";
+import { exactFramePlan, draftFrameIndex } from "../domain/draft-frame.js";
 
 export class FrameInspection {
   constructor(media, previews) {
@@ -22,8 +23,67 @@ export class FrameInspection {
       });
     return { ...result, frames };
   }
+  // A finished preview of the current edit gives the frames fast. Without one,
+  // each requested frame renders alone with the same filters as the export,
+  // so an inspection never waits for a full preview render.
   async prepare(video, plan) {
-    const preview = await this.previews.prepare(video);
+    const preview = await this.previews.cached(video);
+    if (preview) return this.#fromPreview(video, plan, preview);
+    return this.#exact(video, plan);
+  }
+  coordinates() {
+    return "Origin is top left. x increases right. y increases down. Divide image x by image width and image y by image height for coordinates from 0 to 1. Element x, y, width, and height use these coordinates.";
+  }
+  async #workFolder(video) {
+    const parent = this.previews.directory(video.id);
+    await mkdir(parent, { recursive: true });
+    return mkdtemp(path.join(parent, "frames-"));
+  }
+  async #exact(video, plan) {
+    const { frame } = await this.media.renderInfo(video.path);
+    const plans = plan.timestamps.map((t) =>
+      exactFramePlan(video.timeline, frame, t, FRAME_RATE),
+    );
+    const unique = [
+      ...new Map(plans.map((p) => [p.frameIndex, p])).values(),
+    ].sort((a, b) => a.frameIndex - b.frameIndex);
+    const scale = Math.min(1, plan.width / frame.width, 1080 / frame.height);
+    const width = Math.max(1, Math.round(frame.width * scale));
+    const height = Math.max(1, Math.round(frame.height * scale));
+    const directory = await this.#workFolder(video);
+    try {
+      const files = await this.media.exactFrames(
+        video,
+        unique,
+        { frame, width, height, grid: plan.grid },
+        directory,
+      );
+      for (const file of files)
+        if (!(await stat(file)).size) throw new Error("Frame image is empty.");
+      const fileOf = new Map(unique.map((p, i) => [p.frameIndex, files[i]]));
+      return {
+        videoId: video.id,
+        revision: plan.revision,
+        duration: plan.duration,
+        videoSize: { width: frame.width, height: frame.height },
+        coordinates: this.coordinates(),
+        grid: plan.grid ? { columns: 10, rows: 10 } : null,
+        frames: plans.map((p, i) => ({
+          requestedSeconds: plan.timestamps[i],
+          seconds: p.seconds,
+          sourceSeconds: p.sourceSeconds,
+          width,
+          height,
+          mimeType: "image/png",
+          path: fileOf.get(p.frameIndex),
+        })),
+      };
+    } catch (error) {
+      await rm(directory, { recursive: true, force: true });
+      throw error;
+    }
+  }
+  async #fromPreview(video, plan, preview) {
     const probe = JSON.parse(
       await run(this.media.ffprobe, [
         "-v",
@@ -49,23 +109,18 @@ export class FrameInspection {
       times.some((t, i) => !Number.isFinite(t) || (i > 0 && t < times[i - 1]))
     )
       throw new Error("Cannot read preview frame times.");
-    const indices = plan.timestamps.map((t) => {
-      let low = 0,
-        high = times.length;
-      while (low < high) {
-        const middle = Math.floor((low + high) / 2);
-        if (times[middle] <= t + 1e-9) low = middle + 1;
-        else high = middle;
-      }
-      return Math.max(0, low - 1);
-    });
+    // The same frame rule as the direct path: preview frame n is at n / 30.
+    const indices = plan.timestamps.map((t) =>
+      Math.min(
+        times.length - 1,
+        draftFrameIndex(video.timeline, t, FRAME_RATE),
+      ),
+    );
     const unique = [...new Set(indices)].sort((a, b) => a - b);
     const scale = Math.min(1, plan.width / info.width, 1080 / info.height);
     const width = Math.max(1, Math.round(info.width * scale));
     const height = Math.max(1, Math.round(info.height * scale));
-    const parent = this.previews.directory(video.id);
-    await mkdir(parent, { recursive: true });
-    const directory = await mkdtemp(path.join(parent, "frames-"));
+    const directory = await this.#workFolder(video);
     try {
       const filters = [
         `select='${unique.map((n) => `eq(n,${n})`).join("+")}'`,
@@ -98,8 +153,7 @@ export class FrameInspection {
         revision: plan.revision,
         duration: plan.duration,
         videoSize: { width: info.width, height: info.height },
-        coordinates:
-          "Origin is top left. x increases right. y increases down. Divide image x by image width and image y by image height for coordinates from 0 to 1. Element x, y, width, and height use these coordinates.",
+        coordinates: this.coordinates(),
         grid: plan.grid ? { columns: 10, rows: 10 } : null,
         frames: indices.map((n, i) => ({
           requestedSeconds: plan.timestamps[i],

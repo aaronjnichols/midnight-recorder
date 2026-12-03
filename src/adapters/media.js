@@ -514,6 +514,25 @@ export function audioClock(segments, speed, sampleRate, fades = []) {
   return filters;
 }
 
+// The video fade filters (fade) or audio fade filters (afade) on the edited
+// clock. Each filter uses the frame or sample time, so it works on a full
+// render and on one frame at its true time.
+function fadeFilters(timeline, filter) {
+  const total = duration(timeline);
+  const fades = videoFades(timeline);
+  const list = [];
+  if (fades.actualFadeIn > 0)
+    list.push(`${filter}=t=in:st=0:d=${seconds(fades.actualFadeIn)}`);
+  if (fades.actualFadeOut > 0)
+    list.push(
+      `${filter}=t=out:st=${seconds(Math.max(0, total - fades.actualFadeOut))}:d=${seconds(fades.actualFadeOut)}`,
+    );
+  return list;
+}
+
+// Frames that one exact inspection renders at the same time.
+const EXACT_FRAME_JOBS = 3;
+
 export class Media {
   constructor({
     ffmpeg = "ffmpeg",
@@ -696,17 +715,7 @@ export class Media {
     const total = duration(video.timeline);
     // Video fades from black and to black come after the elements, so the
     // elements fade with the picture. The sound fades at the same times.
-    const fades = videoFades(video.timeline);
-    const fade = (kind, filter) => {
-      const list = [];
-      if (fades.actualFadeIn > 0)
-        list.push(`${filter}=t=in:st=0:d=${seconds(fades.actualFadeIn)}`);
-      if (fades.actualFadeOut > 0)
-        list.push(
-          `${filter}=t=out:st=${seconds(Math.max(0, total - fades.actualFadeOut))}:d=${seconds(fades.actualFadeOut)}`,
-        );
-      return list;
-    };
+    const fade = (kind, filter) => fadeFilters(video.timeline, filter);
     const decorated =
       plan.length > 0 || captions !== null || fade("v", "fade").length > 0;
     const filters = [
@@ -879,5 +888,97 @@ export class Media {
     } finally {
       await rm(work, { recursive: true, force: true }).catch(() => {});
     }
+  }
+  // Exact pictures of some output frames, from exactFramePlan, without a
+  // render of the full video. Each frame has the same filters as the export:
+  // the video clock for that frame only, the shown elements, the shown
+  // caption, and the video fades. The picture then goes through YUV 4:2:0,
+  // as in the MP4, before the scale to the inspection size. Returns one PNG
+  // path for each plan, in the same order.
+  async exactFrames(video, plans, { frame, width, height, grid }, directory) {
+    const { segments, speed } = video.timeline;
+    const total = duration(video.timeline);
+    const files = plans.map((_, i) =>
+      path.join(directory, `${String(i + 1).padStart(2, "0")}.png`),
+    );
+    const render = async (plan, output) => {
+      const work = await mkdtemp(path.join(os.tmpdir(), "midnight-frame-"));
+      try {
+        const filters = [
+          `[0:v]${videoClock(segments, speed, total, plan.frameIndex)}[base]`,
+        ];
+        const { label, chain } = composeSteps(
+          filters,
+          await overlayFilters(plan.ops, work, this.fonts, frame, {
+            only: plan.frameIndex,
+          }),
+          "base",
+        );
+        if (plan.captions)
+          chain.push(...(await captionFilters(plan.captions, work, this.fonts)));
+        // The fade comes after the conversion to the export pixel format.
+        // The fade filter uses a black level of 0 for yuva420p, but 16 for
+        // yuv420p as in the export.
+        chain.push(
+          "format=yuv420p",
+          ...fadeFilters(video.timeline, "fade"),
+          `scale=${width}:${height}`,
+          "setsar=1",
+        );
+        if (grid) chain.push("drawgrid=w=iw/10:h=ih/10:t=1:c=white@0.45");
+        filters.push(`[${label}]${chain.join(",")}[v]`);
+        await writeFile(
+          path.join(work, "graph.txt"),
+          filters.join(";"),
+          "utf8",
+        );
+        await run(
+          this.ffmpeg,
+          [
+            "-v",
+            "error",
+            "-n",
+            "-noaccurate_seek",
+            "-ss",
+            seconds(Math.max(0, plan.sourceSeconds - 1)),
+            "-copyts",
+            "-start_at_zero",
+            "-i",
+            path.resolve(video.path),
+            "-/filter_complex",
+            "graph.txt",
+            "-map",
+            "[v]",
+            "-frames:v",
+            "1",
+            "-update",
+            "1",
+            path.resolve(output),
+          ],
+          { cwd: work },
+        );
+      } finally {
+        await rm(work, { recursive: true, force: true }).catch(() => {});
+      }
+    };
+    // After a failure, no worker starts a new frame. All workers end before
+    // the error goes to the caller, so the caller can remove the folder.
+    let next = 0,
+      failure = null;
+    const worker = async () => {
+      while (!failure && next < plans.length) {
+        const index = next++;
+        try {
+          await render(plans[index], files[index]);
+        } catch (error) {
+          failure ??= error;
+        }
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(EXACT_FRAME_JOBS, plans.length) }, worker),
+    );
+    if (failure) throw failure;
+    return files;
   }
 }

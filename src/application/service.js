@@ -77,7 +77,7 @@ export const commands = [
   ),
   define(
     "inspect.start",
-    "Read frames from the edited video. Returns a job ID. Poll export.status, then call inspect.result for images. Times are seconds. Selects the frame at or before each time. This can first render a full preview.",
+    "Read frames from the edited video. Returns a job ID. Poll export.status, then call inspect.result for images. Times are seconds. Selects the frame at or before each time. Each frame renders alone, so no full preview render is necessary.",
     {
       id: string("Video ID."),
       timestamps: field(

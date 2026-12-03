@@ -316,6 +316,7 @@ The preview, the export, and frame inspection use one clock: the edited time.
 - Before AAC encoding, the audio has the edited duration, rounded to one sample. Each kept part starts at its edited time, so rounding at cuts does not accumulate. AAC encoding can add padding at the end of the file.
 - Changing speed can move short sounds slightly. In the tested clips at speed 1.25, sound starts were 13 to 18 milliseconds early. The error did not increase over the clip. Check speech timing after a speed change.
 - Elements are drawn on the final frames, so the frame times in the MP4 and in `inspect.result` are the times that the `[start, end)` rule uses.
+- `inspect.start` does not render the full preview. If a finished preview of the current edits is on disk, it reads the frames from that file. If not, FFmpeg renders each requested frame alone, with the same filters as the export. So an inspection of a long video takes seconds, not minutes.
 
 ## Properties
 

@@ -33,8 +33,36 @@ async function setup() {
     inspection: new FrameInspection(media, previews),
   });
   const video = await service.execute("library.import", { path: source });
-  return { root, source, service, video };
+  return { root, source, service, video, media, previews };
 }
+
+// Raw RGB bytes of one frame of a file, after a filter.
+function rgb(file, filter) {
+  return execFileSync(
+    "ffmpeg",
+    [
+      "-v",
+      "error",
+      "-i",
+      file,
+      "-vf",
+      `${filter},format=rgb24`,
+      "-frames:v",
+      "1",
+      "-f",
+      "rawvideo",
+      "pipe:1",
+    ],
+    { maxBuffer: 64 * 1024 * 1024 },
+  );
+}
+
+const meanDifference = (a, b) => {
+  assert.equal(a.length, b.length);
+  let sum = 0;
+  for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - b[i]);
+  return sum / a.length;
+};
 
 async function complete(service, job) {
   for (let i = 0; i < 300; i++) {
@@ -89,6 +117,103 @@ test("frame inspection follows a cut and speed change without changing the sourc
   assert.ok(pixel(frame.path, 65, 170).every((v) => v < 70));
   assert.deepEqual(await readFile(source), original);
   assert.equal((await service.execute("app.status")).recording.state, "idle");
+});
+
+test("inspection without a preview renders only the requested frames, and they match the exact preview", async () => {
+  const { service, video, media, previews } = await setup();
+  await service.execute("edit.cut", { id: video.id, start: 1, end: 2 });
+  // The edit is 5 seconds, so 4.9 is in the fade-out.
+  await service.execute("edit.configure", {
+    id: video.id,
+    fadeIn: 0.5,
+    fadeOut: 0.5,
+  });
+  await service.execute("element.add", {
+    id: video.id,
+    type: "text",
+    text: "Step 1",
+    start: 0,
+    end: 3,
+    x: 0.05,
+    y: 0.05,
+    width: 0.4,
+    height: 0.15,
+    bold: true,
+    background: "#0D1B2A",
+    fadeIn: 0.4,
+  });
+  await service.execute("element.add", {
+    id: video.id,
+    type: "rectangle",
+    start: 2,
+    end: 5,
+    x: 0.6,
+    y: 0.5,
+    width: 0.3,
+    height: 0.2,
+    fill: "#FFB020",
+    fillOpacity: 0.4,
+    opacity: 0.8,
+  });
+  await service.execute("captions.add", {
+    id: video.id,
+    text: "Caption on the frame",
+    start: 2,
+    end: 4,
+  });
+  const timestamps = [0.2, 2.5, 4.9];
+  const job = await service.execute("inspect.start", {
+    id: video.id,
+    timestamps,
+  });
+  const result = await complete(service, job);
+  const files = await readdir(previews.directory(video.id));
+  assert.deepEqual(
+    files.filter((name) => name.endsWith(".mp4")),
+    [],
+    "The inspection must not render a full preview.",
+  );
+  assert.deepEqual(
+    result.frames.map((f) => Math.round(f.seconds * 30)),
+    [6, 75, 147],
+  );
+  const preview = await complete(
+    service,
+    await service.execute("preview.start", { id: video.id }),
+  );
+  for (const frame of result.frames) {
+    const n = Math.round(frame.seconds * 30);
+    const exact = rgb(
+      preview.path,
+      `select='eq(n,${n})',scale=${frame.width}:${frame.height}`,
+    );
+    const direct = rgb(frame.path, "null");
+    const difference = meanDifference(direct, exact);
+    assert.ok(
+      difference < 4,
+      `Frame ${n} differs from the exact preview by ${difference}.`,
+    );
+  }
+  // With a finished preview on disk, the inspection reads that file. Both
+  // paths select the same frames.
+  const exactFrames = media.exactFrames;
+  media.exactFrames = async () =>
+    assert.fail("A cached preview must be used.");
+  try {
+    const cached = await complete(
+      service,
+      await service.execute("inspect.start", {
+        id: video.id,
+        timestamps: [...timestamps, 1.0333333],
+      }),
+    );
+    assert.deepEqual(
+      cached.frames.map((f) => f.seconds),
+      [...result.frames.map((f) => f.seconds), 31 / 30],
+    );
+  } finally {
+    media.exactFrames = exactFrames;
+  }
 });
 
 test("slow-speed inspection selects the visible frame at the requested edited time", async () => {
@@ -290,7 +415,11 @@ test("portrait frames fit the height limit and a failed extraction removes its t
   );
   const directory = previews.directory(video.id);
   const before = await readdir(directory);
-  inspector.media = { ...media, ffmpeg: "missing-midnight-ffmpeg" };
+  inspector.media = Object.assign(
+    Object.create(Object.getPrototypeOf(media)),
+    media,
+    { ffmpeg: "missing-midnight-ffmpeg" },
+  );
   await assert.rejects(() => inspector.prepare(video, plan), /ENOENT/);
   assert.deepEqual(await readdir(directory), before);
 });

@@ -11,7 +11,11 @@ import {
   updateElement,
   orderElement,
 } from "../src/domain/elements.js";
-import { draftFramePlan, draftFrameIndex } from "../src/domain/draft-frame.js";
+import {
+  draftFramePlan,
+  draftFrameIndex,
+  exactFramePlan,
+} from "../src/domain/draft-frame.js";
 import { draftBaseRevision, editRevision } from "../src/domain/inspection.js";
 import { applyCaptions, configureCaptions } from "../src/domain/captions.js";
 
@@ -186,4 +190,38 @@ test("mute is not part of the base revision", () => {
     draftBaseRevision(video(configure(value, { muted: true })), "edited"),
     draftBaseRevision(video(value), "edited"),
   );
+});
+
+test("an exact frame plan has the shown elements in layer order and the shown caption", () => {
+  const base = timeline(
+    text("early", { start: 0, end: 1 }),
+    text("middle"),
+    text("late", { start: 6, end: 8 }),
+  );
+  const { timeline: value } = applyCaptions(
+    base,
+    [
+      { sourceStart: 1, sourceEnd: 3, text: "First" },
+      { sourceStart: 3, sourceEnd: 5, text: "Second" },
+    ],
+    { ids: () => `c${Math.random()}` },
+  );
+  const result = exactFramePlan(value, frame, 2.5, rate);
+  assert.equal(result.frameIndex, 75);
+  assert.equal(result.seconds, 2.5);
+  assert.equal(result.sourceSeconds, 2.5);
+  assert.deepEqual(ids(result.ops), ["middle"]);
+  assert.deepEqual(
+    result.captions.cues.map((c) => c.text),
+    ["First"],
+  );
+  assert.equal(result.captions.font, "sans");
+  // The last frame starts before the edited end.
+  assert.equal(exactFramePlan(value, frame, 9.999, rate).frameIndex, 299);
+  const off = configureCaptions(value, { enabled: false });
+  assert.equal(exactFramePlan(off, frame, 2.5, rate).captions, null);
+  assert.equal(exactFramePlan(value, frame, 5.5, rate).captions, null);
+  // A cut moves the source time of the frame.
+  const edited = cut(value, 1, 2);
+  assert.equal(exactFramePlan(edited, frame, 1.5, rate).sourceSeconds, 2.5);
 });

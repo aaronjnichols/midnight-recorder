@@ -63,7 +63,38 @@ export class PreviewCache {
       force: true,
     });
   }
+  // The finished preview of the current edit, or null. This never renders.
+  async cached(video) {
+    const { key, output } = this.#target(video);
+    if (this.pending.has(key)) return null;
+    try {
+      await stat(output);
+      return { path: output };
+    } catch (error) {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    }
+  }
   prepare(video) {
+    const { key, output } = this.#target(video);
+    if (this.pending.has(key)) return this.pending.get(key);
+    const work = (async () => {
+      let metadata;
+      try {
+        await stat(output);
+        metadata = await this.media.probe(output);
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+        metadata = (await this.media.export(video, output)).metadata;
+      }
+      return { path: output, url: pathToFileURL(output).href, metadata };
+    })();
+    this.pending.set(key, work);
+    work.finally(() => this.pending.delete(key)).catch(() => {});
+    return work;
+  }
+  // The cache key and output file of the preview of the current edit.
+  #target(video) {
     const {
       segments,
       speed,
@@ -96,25 +127,11 @@ export class PreviewCache {
         }),
       )
       .digest("hex");
-    if (this.pending.has(key)) return this.pending.get(key);
     const output = path.join(
       this.directory(video.id),
       key.slice(0, 32) + ".mp4",
     );
-    const work = (async () => {
-      let metadata;
-      try {
-        await stat(output);
-        metadata = await this.media.probe(output);
-      } catch (error) {
-        if (error.code !== "ENOENT") throw error;
-        metadata = (await this.media.export(video, output)).metadata;
-      }
-      return { path: output, url: pathToFileURL(output).href, metadata };
-    })();
-    this.pending.set(key, work);
-    work.finally(() => this.pending.delete(key)).catch(() => {});
-    return work;
+    return { key, output };
   }
   // The images of one draft frame around one element. A change to the element
   // itself makes no new images, so typing never renders. The exact preview and
