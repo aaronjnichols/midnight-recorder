@@ -17,6 +17,8 @@ You can also run `Start Midnight Recorder.cmd` from this folder.
 
 Select a screen or window. Select a microphone or camera if needed. Select Start recording. The app shows 3, 2, 1 before capture starts. Use Cancel countdown if you are not ready. A red screen border and a Recording label show when capture is active. The border turns amber when paused. It closes when capture stops. Use Pause, Resume, and Stop and save to control the recording. For a camera recording without a screen, select Camera only.
 
+When you select a camera and a screen, a round camera bubble shows on the desktop before the recording starts. Drag the bubble to move it. Put the pointer on the bubble and select S, M, or L to change its size. The bubble stays on top of other windows. The screen recording includes the bubble at its position. To remove the bubble, set Camera to Off or select Camera only. A window recording does not include other windows, so it shows the camera in a fixed circle in the lower-right corner. Agents can use `bubble.show`, `bubble.set`, and `bubble.hide`, and `app.status` gives the bubble position and size.
+
 The top bar of the app shows the recording state and the recorded time in the library and the editor. Select it to show the recording controls. Settings are locked during a recording.
 
 For screen capture, the border marks the selected display. For window or camera capture, it appears on all connected displays as a recording indicator. It also appears on all displays if Windows does not supply the screen's display ID. The border lets mouse clicks pass through and does not take keyboard focus. Windows capture protection is enabled for the indicator. Verify that it stays out of the saved video on your Windows capture system.

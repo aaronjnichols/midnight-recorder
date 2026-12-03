@@ -14,6 +14,7 @@ Desktop acceptance is blocked in this agent session. This file records checks an
 | Camera and microphone pipeline | Chromium test devices produce visible frames and an audio track                                                       | Tested with test devices |
 | Physical camera and microphone | No physical device test is complete                                                                                   | Open                     |
 | Camera overlay                 | Saved camera overlay frames have visible content in the Chromium test-device check                                    | Tested                   |
+| Camera bubble                  | The bubble shows before recording, follows a pointer drag, resizes, and shows in a screen recording with a test camera | Tested with test devices |
 | System audio                   | Acceptance test records a quiet tone through real Windows system audio capture                                        | Tested                   |
 | Failed-save retry              | Service tests cover import failure and cleanup failure without duplicate import                                       | Tested                   |
 | Disk write failure             | Electron test checks that Cancel releases the failed recorder                                                         | Tested                   |

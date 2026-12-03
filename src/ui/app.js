@@ -12,6 +12,7 @@ import {
   timingRevision,
 } from "../domain/inspection.js";
 import { recordedSeconds } from "../domain/recording.js";
+import { cameraPlan } from "../domain/camera-bubble.js";
 import { createElementEditor } from "./element-editor.js";
 import { createCaptionEditor } from "./caption-editor.js";
 import { createPartsPanel } from "./parts-panel.js";
@@ -1413,6 +1414,23 @@ handle("#cancel-recording", "click", async () => {
 handle("#refresh-sources", "click", refreshSources);
 $("#source").addEventListener("change", updateSource);
 $("#camera-only").addEventListener("change", updateSource);
+// A screen recording with a camera shows the camera bubble before the
+// recording starts, so the user can move it into position.
+async function syncBubble() {
+  const cameraId = $("#camera").value;
+  const sourceId = $("#source").value;
+  const plan = cameraPlan({
+    sourceId,
+    cameraId,
+    cameraOnly: $("#camera-only").checked,
+  });
+  if (plan === "bubble") await call("bubble.show", { cameraId, sourceId });
+  else await call("bubble.hide");
+}
+for (const selector of ["#camera", "#source", "#camera-only"])
+  $(selector).addEventListener("change", () =>
+    syncBubble().catch((error) => notice(error.message, true)),
+  );
 $("#search").addEventListener("input", () =>
   refreshLibrary().catch((error) => notice(error.message, true)),
 );

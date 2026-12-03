@@ -95,7 +95,7 @@ async function start(options) {
           "System audio is not available. Check the Windows audio output or turn off System audio.",
         );
     }
-    if (options.cameraId || options.cameraOnly) {
+    if (options.cameraOnly || options.cameraOverlay) {
       cameraStream = await openCamera(options.cameraId);
       addInput(cameraStream);
     }

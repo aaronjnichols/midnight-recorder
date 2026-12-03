@@ -430,7 +430,7 @@ test(
 );
 
 test(
-  "screen recordings include visible camera overlay frames",
+  "window recordings include visible camera overlay frames",
   { timeout: 30000 },
   async (t) => {
     await mkdir(".local", { recursive: true });
@@ -457,8 +457,12 @@ test(
         [name, args],
       );
     const sources = await call("capture.sources");
+    // A window capture does not include the camera bubble, so the app draws
+    // a fixed camera circle.
     await call("recording.start", {
-      sourceId: sources.find((s) => s.id.startsWith("screen:")).id,
+      sourceId: sources.find(
+        (s) => s.id.startsWith("window:") && s.name === "Midnight Recorder",
+      ).id,
       cameraId: "default",
     });
     await new Promise((resolve) => setTimeout(resolve, 1600));

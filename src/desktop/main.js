@@ -25,6 +25,7 @@ import { PythonSpeechRunner } from "../adapters/transcription-worker.js";
 import { serve } from "../agent/server.js";
 import { dataRoot } from "../agent/client.js";
 import { RecordingFeedback } from "./recording-feedback.js";
+import { CameraBubble } from "./camera-bubble.js";
 
 const RECORDING_WRITE_TIMEOUT_MS = 8000;
 const NO_RECORDING_DATA =
@@ -164,17 +165,53 @@ else
             })
           ).map((s) => ({ id: s.id, displayId: s.display_id })),
       });
-      session.defaultSession.setPermissionRequestHandler(
-        (contents, permission, callback) =>
-          callback(
-            contents === worker.webContents &&
-              ["media", "display-capture"].includes(permission),
+      const notify = (message) => {
+        if (ui && !ui.isDestroyed()) ui.webContents.send("notice", message);
+      };
+      // The bubble window sends drags and size changes. They go through the
+      // shared command service, as do commands from the UI, CLI, and MCP.
+      const bubble = new CameraBubble({
+        BrowserWindow,
+        screen,
+        ipcMain,
+        onChange: (change) =>
+          service
+            .execute("bubble.set", change)
+            .catch((error) => notify(error.message)),
+        onDisplays: () => {
+          if (service.bubble.visible)
+            service
+              .execute("bubble.set", {})
+              .catch((error) => notify(error.message));
+        },
+        // A lost camera or a closed bubble window changes the shared state
+        // through the same command as the UI.
+        onGone: (message) =>
+          service.execute("bubble.hide").then(
+            () => notify(message),
+            (error) => notify(`${message} ${error.message}`),
           ),
+      });
+      // The bubble window can use only the camera.
+      const allowed = (contents, permission, mediaTypes) =>
+        (contents === worker.webContents &&
+          ["media", "display-capture"].includes(permission)) ||
+        (bubble.owns(contents) &&
+          permission === "media" &&
+          Array.isArray(mediaTypes) &&
+          mediaTypes.length > 0 &&
+          mediaTypes.every((type) => type === "video"));
+      session.defaultSession.setPermissionRequestHandler(
+        (contents, permission, callback, details) =>
+          callback(allowed(contents, permission, details?.mediaTypes)),
       );
       session.defaultSession.setPermissionCheckHandler(
-        (contents, permission) =>
-          contents === worker.webContents &&
-          ["media", "display-capture"].includes(permission),
+        (contents, permission, _origin, details) =>
+          allowed(
+            contents,
+            permission,
+            details?.mediaType ? [details.mediaType] : [],
+          ),
       );
       session.defaultSession.setDisplayMediaRequestHandler(
         async (request, callback) => {
@@ -358,6 +395,7 @@ else
         }),
         capture,
         playback,
+        cameraBubble: bubble,
         recordingFeedback: {
           prepare: (options) => feedback.prepare(options),
           update: (recording) => {
@@ -484,6 +522,7 @@ else
       ui.on("closed", () => {
         service.overviewJobs.cancelAll();
         feedback.dispose();
+        bubble.dispose();
         server.close();
         worker.destroy();
         app.quit();

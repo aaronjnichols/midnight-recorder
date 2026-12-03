@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; media-src 'self' blob:; style-src 'self'"
+    />
+    <title>Midnight camera bubble</title>
+    <link rel="stylesheet" href="camera-bubble.css" />
+  </head>
+  <body>
+    <div id="bubble" title="Drag to move the camera bubble">
+      <video id="camera" autoplay muted playsinline></video>
+      <div class="sizes" role="group" aria-label="Bubble size">
+        <button type="button" data-size="small" aria-label="Small bubble">
+          S</button
+        ><button type="button" data-size="medium" aria-label="Medium bubble">
+          M</button
+        ><button type="button" data-size="large" aria-label="Large bubble">
+          L
+        </button>
+      </div>
+    </div>
+    <script type="module" src="camera-bubble-renderer.js"></script>
+  </body>
+</html>

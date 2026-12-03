@@ -7,6 +7,14 @@ import {
   structureRevision,
 } from "../domain/inspection.js";
 import { recordedSeconds } from "../domain/recording.js";
+import {
+  BUBBLE_SIZES,
+  MAX_BUBBLE_SIZE,
+  MIN_BUBBLE_SIZE,
+  bubbleSize,
+  cameraPlan,
+  placeBubble,
+} from "../domain/camera-bubble.js";
 import { transcriptCommands, TranscriptJobs } from "./transcripts.js";
 import { captionCommands, CaptionJobs } from "./captions.js";
 import { overviewCommands, OverviewJobs } from "./overview.js";
@@ -110,6 +118,38 @@ export const commands = [
   define("shortcuts.reset", "Restore all default keyboard shortcuts."),
   define("capture.sources", "List screens and windows."),
   define("capture.devices", "List microphones and cameras."),
+  define(
+    "bubble.show",
+    "Show the camera bubble: a round camera view on the desktop. The user can drag it. A screen recording includes the bubble at its position. Values that you do not give stay the same. app.status gives the bubble state.",
+    {
+      cameraId: string("Camera ID from capture.devices, or default."),
+      sourceId: string(
+        "Optional screen ID from capture.sources. The bubble goes to that display.",
+      ),
+      size: field(
+        "number",
+        `Diameter in pixels, from ${MIN_BUBBLE_SIZE} to ${MAX_BUBBLE_SIZE}. Small is ${BUBBLE_SIZES.small}, medium is ${BUBBLE_SIZES.medium}, large is ${BUBBLE_SIZES.large}.`,
+        { minimum: MIN_BUBBLE_SIZE, maximum: MAX_BUBBLE_SIZE },
+      ),
+    },
+  ),
+  define(
+    "bubble.set",
+    "Move or resize the camera bubble. Values that you do not give stay the same. A resize keeps the center. The bubble stays in the work area of a display. A hidden bubble keeps the values for the next bubble.show.",
+    {
+      x: number("Left edge in desktop pixels."),
+      y: number("Top edge in desktop pixels."),
+      size: field(
+        "number",
+        `Diameter in pixels, from ${MIN_BUBBLE_SIZE} to ${MAX_BUBBLE_SIZE}.`,
+        { minimum: MIN_BUBBLE_SIZE, maximum: MAX_BUBBLE_SIZE },
+      ),
+    },
+  ),
+  define(
+    "bubble.hide",
+    "Hide the camera bubble and release the camera. A screen recording then does not show the camera.",
+  ),
   ...["start", "countdown"].map((action) =>
     define(
       `recording.${action}`,
@@ -120,7 +160,9 @@ export const commands = [
         sourceId: string("Screen or window ID from capture.sources."),
         title: string("Recording title."),
         microphoneId: string("Microphone ID, or default."),
-        cameraId: string("Camera ID, or default."),
+        cameraId: string(
+          "Camera ID, or default. With a screen source, the camera bubble shows the camera on that display and the recording includes the bubble. The bubble stays after the recording. Use bubble.hide to remove it. With a window source, the recording has a fixed camera circle in the lower-right corner.",
+        ),
         cameraOnly: boolean("Record the camera without a screen."),
         systemAudio: boolean("Include system audio."),
         frameRate: field("number", "Frames per second.", {
@@ -342,6 +384,7 @@ export class Service {
     overview,
     transcription,
     recordingFeedback,
+    cameraBubble,
     scheduler = { setTimeout, clearTimeout },
     now = () => Date.now(),
   }) {
@@ -356,10 +399,12 @@ export class Service {
       overview,
       transcription,
       recordingFeedback,
+      cameraBubble,
       scheduler,
       now,
     });
     this.recording = { state: "idle" };
+    this.bubble = { visible: false, size: BUBBLE_SIZES.medium };
     this.jobs = new Map();
     this.transcriptJobs = new TranscriptJobs(this);
     this.captionJobs = new CaptionJobs(this);
@@ -403,6 +448,89 @@ export class Service {
     this.recordingFeedback?.update(recording);
     return recording;
   }
+  // The service owns the bubble state. The adapter only shows the window.
+  // A target display keeps the bubble on that display. A bubble from another
+  // display goes to the default corner of the target display.
+  async placeBubble(next, resizeFrom, targetDisplay) {
+    if (!next.cameraId) throw new Error("Select a camera for the bubble.");
+    if (!this.cameraBubble)
+      throw new Error("The camera bubble is not available.");
+    let displays = this.cameraBubble.displays();
+    const target = displays.filter((d) => d.id === targetDisplay);
+    if (target.length) {
+      displays = target;
+      if (next.displayId !== targetDisplay)
+        next = { ...next, x: undefined, y: undefined };
+    }
+    const { displayId, ...bounds } = placeBubble(
+      { x: next.x, y: next.y, size: next.size, resizeFrom },
+      displays,
+    );
+    try {
+      await this.cameraBubble.show({ cameraId: next.cameraId, ...bounds });
+    } catch (error) {
+      // The adapter closes the window after a failure.
+      this.bubble = { ...this.bubble, visible: false };
+      throw error;
+    }
+    this.bubble = {
+      visible: true,
+      cameraId: next.cameraId,
+      ...bounds,
+      displayId,
+    };
+    return this.bubble;
+  }
+  async setBubble(name, args) {
+    if (name === "bubble.hide") {
+      await this.cameraBubble?.hide();
+      this.bubble = { ...this.bubble, visible: false };
+      return this.bubble;
+    }
+    const next = { ...this.bubble };
+    for (const key of ["cameraId", "x", "y"])
+      if (args[key] !== undefined) next[key] = args[key];
+    if (args.size !== undefined) next.size = bubbleSize(args.size);
+    const resize =
+      args.size !== undefined && args.x === undefined && args.y === undefined;
+    if (name === "bubble.show" || this.bubble.visible)
+      return this.placeBubble(
+        next,
+        resize ? this.bubble.size : undefined,
+        await this.sourceDisplay(args.sourceId),
+      );
+    this.bubble = next;
+    return this.bubble;
+  }
+  // A screen recording shows the camera through the bubble. Without a bubble
+  // adapter, the capture draws a fixed circle.
+  cameraOverlay(options) {
+    const plan = cameraPlan(options);
+    return plan === "overlay" || (plan === "bubble" && !this.cameraBubble);
+  }
+  // The display ID of a screen source, if the capture system gives one.
+  async sourceDisplay(sourceId) {
+    if (!sourceId?.startsWith("screen:") || !this.capture?.sources) return;
+    const sources = await this.capture.sources();
+    return sources.find((s) => s.id === sourceId)?.displayId || undefined;
+  }
+  // The recording must show the bubble, so the bubble goes to the recorded
+  // display.
+  async prepareCamera(options) {
+    if (cameraPlan(options) !== "bubble" || !this.cameraBubble) return;
+    const displayId = await this.sourceDisplay(options.sourceId);
+    if (
+      this.bubble.visible &&
+      this.bubble.cameraId === options.cameraId &&
+      (!displayId || this.bubble.displayId === displayId)
+    )
+      return;
+    await this.placeBubble(
+      { ...this.bubble, cameraId: options.cameraId },
+      undefined,
+      displayId,
+    );
+  }
   timestamp() {
     return new Date(this.now()).toISOString();
   }
@@ -418,7 +546,11 @@ export class Service {
   async beginRecording(id, options) {
     this.setRecording({ id, state: "starting", options });
     try {
-      const capture = await this.capture.start({ ...options, recordingId: id });
+      const capture = await this.capture.start({
+        ...options,
+        cameraOverlay: this.cameraOverlay(options),
+        recordingId: id,
+      });
       return this.setRecording({
         id,
         state: "recording",
@@ -486,6 +618,7 @@ export class Service {
     if (name === "app.status")
       return {
         recording: this.recordingStatus(),
+        bubble: this.bubble,
         jobs: [...this.jobs.values()],
         shortcutOverrides: this.shortcutOverrides,
       };
@@ -501,6 +634,7 @@ export class Service {
         throw new Error("Volume must be between 0 and 1.");
       return this.playback.request(name.slice(9), args);
     }
+    if (name.startsWith("bubble.")) return this.setBubble(name, args);
     if (name === "capture.sources") return this.capture.sources();
     if (name === "capture.devices") return this.capture.devices();
     if (name === "library.list") return this.library.list(args.query);
@@ -662,6 +796,7 @@ export class Service {
       if (!args.sourceId && !args.cameraOnly)
         throw new Error("Select a source or use cameraOnly.");
       const id = randomUUID();
+      await this.prepareCamera(args);
       await this.recordingFeedback?.prepare(args);
       if (name === "recording.start") return this.beginRecording(id, args);
       this.setRecording({
