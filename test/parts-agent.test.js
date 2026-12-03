@@ -126,7 +126,10 @@ test(
 
     // A split from the CLI shows in MCP, and it saves one history step.
     const split = await cli("edit.split", { id, seconds: 6.1234567 });
-    assert.equal(split.timeline.past.length, 1);
+    // Agent results give history counts, not the history snapshots.
+    assert.deepEqual(split.timeline.history, { undo: 1, redo: 0 });
+    assert.equal(split.timeline.past, undefined);
+    assert.equal(split.timeline.future, undefined);
     assert.equal(split.split.source, 6.123457);
     const listed = await mcp("parts.list", { id });
     assert.equal(listed.parts.length, 2);
@@ -184,7 +187,7 @@ test(
     assert.equal(preview.sourceStart, 2);
     assert.equal(preview.sourceEnd, 5.5);
 
-    const history = (await cli("library.get", { id })).timeline.past.length;
+    const history = (await cli("library.get", { id })).timeline.history.undo;
     const result = await mcp("transcript.cut", {
       id,
       jobId: job.id,
@@ -192,7 +195,7 @@ test(
       to: "w3",
       revision: fromCli.revision,
     });
-    assert.equal(result.timeline.past.length, history + 1);
+    assert.equal(result.timeline.history.undo, history + 1);
     assert.deepEqual(result.timeline.segments, [
       { start: 0, end: 2 },
       { start: 5.5, end: 10 },

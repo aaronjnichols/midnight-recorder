@@ -262,7 +262,7 @@ The PNG colors are the colors that Chromium shows for the exact preview, so they
 
 The service runs at most 4 frame renders at one time, and refuses more with an error. A render has a 20 second limit. The cache keeps the last 6 frames of each video, and deleting the video removes them. Results give paths, not image data.
 
-Each change is one step in the edit history. `edit.undo` and `edit.redo` use the same history as trim, cut, split, speed, mute, video fades, and captions. The history keeps the last 100 steps. An older step cannot be undone. `edit.reset` has an optional `scope`:
+Each change is one step in the edit history. `edit.undo` and `edit.redo` use the same history as trim, cut, split, speed, mute, video fades, and captions. The history keeps the last 100 steps. An older step cannot be undone. CLI and MCP results do not include the saved steps. Each timeline in a result has `history: { undo, redo }`, the number of steps that you can undo and redo. The editor window gets the full timeline. `edit.reset` has an optional `scope`:
 
 - `all` (default) resets trim, cut, splits, speed, mute, and video fades, and removes all elements and captions.
 - `timeline` resets trim, cut, splits, speed, mute, and video fades. Elements and captions stay.

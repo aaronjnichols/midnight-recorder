@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { agentResult } from "../application/agent-result.js";
 
 export const dataRoot = () =>
   process.env.MIDNIGHT_DATA
@@ -36,5 +37,7 @@ export async function execute(command, args = {}) {
   }
   const body = await response.json();
   if (!response.ok) throw new Error(body.error || "Command failed.");
-  return body.result;
+  // The CLI and MCP get history counts in place of the history snapshots.
+  // The server sends full results, as the editor window needs them.
+  return agentResult(body.result);
 }
