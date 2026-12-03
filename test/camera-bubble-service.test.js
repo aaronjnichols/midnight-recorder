@@ -200,3 +200,75 @@ test("the bubble goes to the display of the screen source", async () => {
   const moved = (await service.execute("app.status")).bubble;
   assert.deepEqual([moved.displayId, moved.x, moved.y], ["1", 24, 776]);
 });
+
+test("the bubble closes when the recording stops or is cancelled and keeps its position", async () => {
+  const cameraBubble = fakeBubble();
+  const started = [];
+  const service = new Service({
+    cameraBubble,
+    capture: fakeCapture(started),
+    media: { probe: async () => ({ duration: 2 }) },
+    library: { import: async () => ({ id: "saved" }) },
+  });
+  const options = { sourceId: "screen:1:0", cameraId: "cam-1" };
+  await service.execute("recording.start", options);
+  await service.execute("bubble.set", { x: 600, y: 400 });
+  assert.equal((await service.execute("recording.stop")).id, "saved");
+  const stopped = (await service.execute("app.status")).bubble;
+  assert.equal(stopped.visible, false);
+  assert.deepEqual(cameraBubble.calls.at(-1), ["hide"]);
+
+  // The next recording shows the bubble again at the same position.
+  await service.execute("recording.countdown", options);
+  const shown = (await service.execute("app.status")).bubble;
+  assert.deepEqual([shown.visible, shown.x, shown.y], [true, 600, 400]);
+  await service.execute("recording.cancel");
+  assert.equal((await service.execute("app.status")).bubble.visible, false);
+});
+
+test("a recording without the bubble does not close a bubble that an agent opened", async () => {
+  const cameraBubble = fakeBubble();
+  const started = [];
+  const service = new Service({
+    cameraBubble,
+    capture: fakeCapture(started),
+    media: { probe: async () => ({ duration: 2 }) },
+    library: { import: async () => ({ id: "saved" }) },
+  });
+  await service.execute("bubble.show", { cameraId: "cam-1" });
+  await service.execute("recording.start", { cameraOnly: true });
+  await service.execute("recording.stop");
+  assert.equal((await service.execute("app.status")).bubble.visible, true);
+});
+
+test("cancel of an active recording closes the bubble", async () => {
+  const cameraBubble = fakeBubble();
+  const service = new Service({ cameraBubble, capture: fakeCapture([]) });
+  await service.execute("recording.start", {
+    sourceId: "screen:1:0",
+    cameraId: "cam-1",
+  });
+  await service.execute("recording.cancel");
+  assert.equal((await service.execute("app.status")).bubble.visible, false);
+});
+
+test("a bubble that does not close does not break the stop", async () => {
+  const cameraBubble = {
+    ...fakeBubble(),
+    hide: async () => {
+      throw new Error("Window error.");
+    },
+  };
+  const service = new Service({
+    cameraBubble,
+    capture: fakeCapture([]),
+    media: { probe: async () => ({ duration: 2 }) },
+    library: { import: async () => ({ id: "saved" }) },
+  });
+  await service.execute("recording.start", {
+    sourceId: "screen:1:0",
+    cameraId: "cam-1",
+  });
+  assert.equal((await service.execute("recording.stop")).id, "saved");
+  assert.equal((await service.execute("app.status")).recording.state, "idle");
+});

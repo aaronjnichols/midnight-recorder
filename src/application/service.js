@@ -161,7 +161,7 @@ export const commands = [
         title: string("Recording title."),
         microphoneId: string("Microphone ID, or default."),
         cameraId: string(
-          "Camera ID, or default. With a screen source, the camera bubble shows the camera on that display and the recording includes the bubble. The bubble stays after the recording. Use bubble.hide to remove it. With a window source, the recording has a fixed camera circle in the lower-right corner.",
+          "Camera ID, or default. With a screen source, the camera bubble shows the camera on that display and the recording includes the bubble. The bubble closes when the recording stops or is cancelled, and keeps its position for the next recording. With a window source, the recording has a fixed camera circle in the lower-right corner.",
         ),
         cameraOnly: boolean("Record the camera without a screen."),
         systemAudio: boolean("Include system audio."),
@@ -531,6 +531,17 @@ export class Service {
       displayId,
     );
   }
+  // A recording with the bubble closes it when the recording ends. The
+  // bubble keeps its position and size for the next recording.
+  async closeCamera(options) {
+    if (cameraPlan(options ?? {}) !== "bubble" || !this.bubble.visible) return;
+    try {
+      await this.setBubble("bubble.hide", {});
+    } catch {
+      // The recording already ended. A window that does not close is not
+      // a recording error.
+    }
+  }
   timestamp() {
     return new Date(this.now()).toISOString();
   }
@@ -833,7 +844,10 @@ export class Service {
           throw new Error("Wait for the countdown or cancel it.");
         this.scheduler.clearTimeout(this.countdownTimer);
         this.countdownTimer = undefined;
-        return this.setRecording({ state: "idle" });
+        const { options } = this.recording;
+        this.setRecording({ state: "idle" });
+        await this.closeCamera(options);
+        return this.recording;
       }
       if (name === "recording.pause") {
         if (this.recording.state !== "recording")
@@ -863,8 +877,10 @@ export class Service {
         });
       }
       if (name === "recording.cancel") {
+        const { options } = this.recording;
         await this.capture.cancel();
         this.setRecording({ state: "idle" });
+        await this.closeCamera(options);
       }
       if (name === "recording.stop") {
         // In the stopped state, error holds only the last save error. A save
@@ -900,7 +916,9 @@ export class Service {
           this.setRecording({ ...this.recording, error: error.message });
           throw error;
         }
+        const { options } = this.recording;
         this.setRecording({ state: "idle" });
+        await this.closeCamera(options);
         return video;
       }
       return this.recording;
